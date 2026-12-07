@@ -1,0 +1,36 @@
+Licence Run
+Copyright 2026 Rumen Vasilev
+
+The source code (index.html, js/game.js) is licensed under the Apache License,
+Version 2.0 (see LICENSE).
+
+The image data in js/assets.js and the source images in assets/ are NOT covered
+by the Apache License. They keep their original licences:
+
+Poly Haven (https://polyhaven.com), CC0 1.0 (public domain)
+  - asphalt_02 (road surface)
+  - brick_wall_001 (side walls)
+  - leafy_grass (fields)
+  - potsdamer_platz HDRI (day sky), hansaplatz HDRI (night sky)
+  - tree_small_02 bark and leaf scans (street and country trees)
+
+Wikimedia Commons building photos (cropped and resized for the facades):
+  - "229 W 14th St, Chelsea" by James Russiello, public domain
+    https://commons.wikimedia.org/wiki/File:20110204.083.NYC.Midtown.Chelsea.229W14thSt.OurLadyofGuadalupeCh.c.1850.fd.1921.GustaveESteinback.Taken_by_James_Russiello.jpg
+  - "4 - 8 West 28th Street" by Beyond My Ken, CC BY-SA 4.0
+    https://commons.wikimedia.org/wiki/File:4_-_8_West_28th_Street.jpg
+  - "More Sibling Rivalry 13-15 West 9th Street, Greenwich Village" by Spencer Means, CC BY-SA 2.0
+    https://commons.wikimedia.org/wiki/File:More_Sibling_Rivalry_13-15_West_9th_Street,_Greenwich_Village,_New_York_(51140101733).jpg
+  - "502-504 Broadway Bloomingdale's SoHo from west" by Beyond My Ken, CC BY-SA 4.0
+    https://commons.wikimedia.org/wiki/File:502-504_Broadway_Bloomingdale's_SoHo_from_west.jpg
+  - "28 Greene St, New York City" by Frank Schulenburg, CC BY-SA 4.0
+    https://commons.wikimedia.org/wiki/File:28_Greene_St,_New_York_City-L1002592.jpg
+  - "Fort Greene Brooklyn NY ... building facade" by Tomwsulcer, CC0
+    https://commons.wikimedia.org/wiki/File:Fort_Greene_Brooklyn_NY_assorted_photos_near_Fulton_Street_1_building_facade.jpg
+
+The cropped facade images derived from CC BY-SA photos are shared under the
+same CC BY-SA licence as their originals.
+
+Runtime libraries loaded from CDNs (not included in this repository):
+  - three.js r128 (MIT) and its RGBELoader
+  - Exo 2 font via Google Fonts (SIL Open Font License 1.1)

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Licence Run</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,400;0,600;0,700;1,800;1,900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: after-dark street-racing HUD with an examiner's clipboard underneath
+   IDEA: a night driving test, NFSU-style chase cam, where every move is marked like a real examiner would
+   PICTURE: the live 3D town fills the screen; menus and HUD float over it
+   COLOUR+TYPE: midnight #070b18, sodium-lamp amber #ffb627, speedo cyan #4fd8ff, fault red #ff4d5e; Exo 2 italic
+   LAYOUT: canvas full-bleed; HUD in the corners; menu = left control column + rules card */
+:root{color-scheme:dark;--bg:#070b18;--panel:rgba(8,13,30,.84);--ink:#eef2ff;--mut:#9ba7c9;--amb:#ffb627;--cy:#4fd8ff;--red:#ff4d5e;--org:#ff8a3d;--grn:#4be38a;--line:rgba(160,180,255,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 'Exo 2',system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.ov{position:fixed;inset:0;z-index:20;overflow:auto}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" style="position:fixed;inset:0;width:100%;height:100%;display:block"></canvas>
+
+<style>
+#menu{background:linear-gradient(90deg,rgba(5,8,20,.94) 0,rgba(5,8,20,.78) 52%,rgba(5,8,20,.25) 100%);padding:clamp(18px,4vw,48px) max(4vw,16px)}
+.mwrap{display:grid;grid-template-columns:minmax(0,560px) minmax(0,400px);gap:clamp(20px,4vw,56px);align-items:start;max-width:1100px}
+.logo{margin:0;font:italic 900 clamp(42px,7vw,76px)/.9 'Exo 2',sans-serif;letter-spacing:-.02em;text-transform:uppercase;text-wrap:balance}
+.logo span{display:block;color:var(--amb);text-shadow:0 0 28px rgba(255,182,39,.45)}
+.tag{color:var(--mut);max-width:60ch;margin:14px 0 22px;font-size:16px}
+.field{margin:0 0 14px}
+.field>label{display:block;font-size:13px;color:var(--mut);margin:0 0 6px;font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.segS button{min-height:38px;padding:6px 11px;font-size:14px}#menu{overflow-y:auto}
+.seg button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(20,28,58,.7);font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;transform:skewX(-6deg)}
+.seg button>*{transform:skewX(6deg)}
+.seg button[aria-pressed=true]{background:var(--amb);color:#160d00;border-color:var(--amb)}
+.flag{display:inline-flex;width:22px;height:15px;border-radius:2px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.flag i{flex:1}.flag.h{flex-direction:column}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.go{margin:10px 0 14px;min-height:56px;padding:12px 30px;border:0;border-radius:12px;background:linear-gradient(100deg,#ffb627,#ff8a3d);color:#1a0d00;font:italic 900 22px 'Exo 2';text-transform:uppercase;letter-spacing:.02em;box-shadow:0 10px 30px rgba(255,138,61,.35);transform:skewX(-8deg)}
+.go:hover{filter:brightness(1.08)}
+.keys{color:var(--mut);font-size:13px;max-width:62ch;margin:0}
+.rules{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px;backdrop-filter:blur(8px)}
+.rules h2{margin:0 0 4px;font:italic 800 24px/1.1 'Exo 2'}
+.rules h3{margin:18px 0 8px;font-size:14px;color:var(--amb);font-weight:700}
+.rules p{margin:0;color:#cfd6ee;font-size:14.5px}
+.lim{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.lim div{text-align:center;font-size:12px;color:var(--mut)}
+.lim b{display:grid;place-items:center;margin:0 auto 6px;width:52px;height:52px;border-radius:50%;background:#fff;border:7px solid #d81e2a;color:#111;font:800 18px/1 Arial,sans-serif}
+.lim b.adv{border-radius:6px;border:3px solid #fff;background:#1c5bb0;color:#fff;font-size:15px}
+.lim b.none{background:#fff;border:3px solid #999;color:#666;font-size:11px}
+.small{font-size:12.5px;color:var(--mut);margin-top:8px!important}
+.note{position:fixed;right:16px;bottom:12px;margin:0;font-size:12px;color:var(--mut);max-width:44ch;text-align:right}
+@media(max-width:860px){.mwrap{grid-template-columns:minmax(0,1fr)}#menu{background:rgba(5,8,20,.9)}.note{position:static;text-align:left;margin-top:18px}}
+</style>
+<section id="menu" class="ov">
+  <div class="mwrap">
+    <div>
+      <h1 class="logo">Licence<span>Run</span></h1>
+      <p class="tag" data-t="tag"></p>
+      <div class="field"><label data-t="country"></label>
+        <div class="seg" id="segCountry">
+          <button data-v="de"><span class="flag h"><i style="background:#111"></i><i style="background:#dd0000"></i><i style="background:#ffce00"></i></span><span data-t="de"></span></button>
+          <button data-v="fr"><span class="flag"><i style="background:#0055a4"></i><i style="background:#fff"></i><i style="background:#ef4135"></i></span><span data-t="fr"></span></button>
+          <button data-v="bg"><span class="flag h"><i style="background:#fff"></i><i style="background:#00966e"></i><i style="background:#d62612"></i></span><span data-t="bg"></span></button>
+        </div></div>
+      <div class="field"><label data-t="language"></label>
+        <div class="seg" id="segLang"><button data-v="en"><span>English</span></button><button data-v="de"><span>Deutsch</span></button><button data-v="fr"><span>Français</span></button><button data-v="bg"><span>Български</span></button></div></div>
+      <div class="field"><label data-t="vehicle"></label>
+        <div class="seg" id="segVeh"><button data-v="B"><span data-t="B"></span></button><button data-v="A"><span data-t="A"></span></button><button data-v="C"><span data-t="C"></span></button><button data-v="D"><span data-t="D"></span></button></div></div>
+      <div class="row2">
+        <div class="field"><label data-t="mode"></label><div class="seg" id="segMode"><button data-v="exam"><span data-t="exam"></span></button><button data-v="practice"><span data-t="practice"></span></button></div></div>
+        <div class="field"><label data-t="time"></label><div class="seg" id="segTime"><button data-v="night"><span data-t="night"></span></button><button data-v="day"><span data-t="day"></span></button></div></div>
+        <div class="field" style="grid-column:1/-1"><label data-t="route"></label><div class="seg segS" id="segRoute"><button data-v="mix"><span data-t="rMix"></span></button><button data-v="town"><span data-t="rTown"></span></button><button data-v="country"><span data-t="rCountry"></span></button><button data-v="mw"><span data-t="rMw"></span></button><button data-v="full"><span data-t="rFull"></span></button></div></div>
+      </div>
+      <button class="go" id="startBtn"><span data-t="start"></span></button>
+      <details class="credits" style="margin-top:10px;font-size:11px;opacity:.75"><summary style="cursor:pointer">Photo credits</summary><ul style="margin:6px 0 0 16px;padding:0"><li>229 W 14th St, Chelsea — James Russiello, <a href="https://commons.wikimedia.org/wiki/File:20110204.083.NYC.Midtown.Chelsea.229W14thSt.OurLadyofGuadalupeCh.c.1850.fd.1921.GustaveESteinback.Taken_by_James_Russiello.jpg" target="_blank" rel="noopener">Public domain</a> (cropped)</li><li>4–8 West 28th Street — Beyond My Ken, <a href="https://commons.wikimedia.org/wiki/File:4_-_8_West_28th_Street.jpg" target="_blank" rel="noopener">CC BY-SA 4.0</a> (cropped)</li><li>13–15 West 9th Street — Spencer Means, <a href="https://commons.wikimedia.org/wiki/File:More_Sibling_Rivalry_13-15_West_9th_Street,_Greenwich_Village,_New_York_(51140101733).jpg" target="_blank" rel="noopener">CC BY-SA 2.0</a> (cropped)</li><li>502–504 Broadway, SoHo — Beyond My Ken, <a href="https://commons.wikimedia.org/wiki/File:502-504_Broadway_Bloomingdale's_SoHo_from_west.jpg" target="_blank" rel="noopener">CC BY-SA 4.0</a> (cropped)</li><li>28 Greene St — Frank Schulenburg, <a href="https://commons.wikimedia.org/wiki/File:28_Greene_St,_New_York_City-L1002592.jpg" target="_blank" rel="noopener">CC BY-SA 4.0</a> (cropped)</li><li>Fort Greene, Brooklyn — Tomwsulcer, <a href="https://commons.wikimedia.org/wiki/File:Fort_Greene_Brooklyn_NY_assorted_photos_near_Fulton_Street_1_building_facade.jpg" target="_blank" rel="noopener">CC0</a> (cropped)</li><li>Textures, sky panoramas and tree leaf/bark scans — Poly Haven (CC0)</li></ul></details>
+      <p class="keys" data-t="keys"></p>
+    </div>
+    <aside class="rules" id="rules"></aside>
+  </div>
+  <p class="note" data-t="simNote"></p>
+</section>
+
+<style>
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+#hud[hidden]{display:none}
+.pn{background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(6px)}
+#tl{position:absolute;left:14px;top:14px;padding:10px 14px;width:min(270px,44vw)}
+#tl .who{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+#tl .who small{color:var(--mut);font-weight:600}
+#score,#score2{margin-top:8px;font-size:13px;color:var(--mut)}
+#score .big,#score2 .big{font:italic 900 30px/1 'Exo 2';color:var(--ink)}
+#score .bar,#score2 .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.1);margin-top:6px;overflow:hidden}
+#score .bar i,#score2 .bar i{display:block;height:100%;background:var(--amb)}
+#instr{position:absolute;left:50%;top:14px;transform:translateX(-50%) skewX(-6deg);display:flex;align-items:center;gap:12px;padding:8px 18px 8px 10px;max-width:min(520px,60vw)}
+#instr>*{transform:skewX(6deg)}
+#instr svg{width:46px;height:46px;flex:none}
+#iTxt b{display:block;font:italic 800 20px/1.1 'Exo 2'}
+#iTxt span{color:var(--amb);font-weight:700;font-size:14px}
+#tr{position:absolute;right:14px;top:14px;display:flex;flex-direction:column;align-items:center;gap:6px}
+#limSign{width:64px;height:64px;border-radius:50%;background:#fff;border:9px solid #d81e2a;color:#111;display:grid;place-items:center;font:800 22px/1 Arial,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+#limSign.adv{border-radius:8px;border:4px solid #fff;background:#1c5bb0;color:#fff}
+#zone{font-size:12px;font-weight:700;color:var(--mut);background:var(--panel);padding:2px 8px;border-radius:6px}
+#speedo{position:absolute;right:18px;bottom:18px;display:flex;align-items:flex-end;gap:12px;padding:10px 16px}
+#spd{font:italic 900 64px/0.85 'Exo 2';color:var(--cy);text-shadow:0 0 22px rgba(79,216,255,.45);min-width:2.3ch;text-align:right}
+#spd.over{color:var(--red);text-shadow:0 0 22px rgba(255,77,94,.5)}
+#spdU{font-size:13px;color:var(--mut);font-weight:700;margin-bottom:4px}
+.ind{width:30px;height:30px;opacity:.18;transition:opacity .05s}
+.ind.on{opacity:1}
+#beltI{font-size:11px;font-weight:800;color:var(--red);border:2px solid var(--red);border-radius:6px;padding:2px 5px;margin-bottom:6px}
+#beltI.ok{color:var(--grn);border-color:var(--grn)}
+#mini{position:absolute;left:14px;bottom:14px;width:190px;height:190px;border-radius:50%;border:2px solid var(--line);background:rgba(6,10,24,.8)}
+#mini.big{left:50%;top:50%;bottom:auto;transform:translate(-50%,-50%);width:min(80vw,80vh);height:min(80vw,80vh);border-radius:16px}
+#toasts{position:absolute;right:16px;top:120px;display:flex;flex-direction:column;gap:8px;width:min(330px,70vw)}
+.toast{padding:10px 12px;border-radius:10px;background:var(--panel);border-left:5px solid var(--amb);font-size:14px;animation:tin .25s ease-out}
+.toast b{display:block;font-size:15px}
+.toast em{font-style:normal;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;opacity:.8}
+.toast.M{border-color:var(--org)}.toast.S{border-color:var(--red);background:rgba(60,8,18,.9)}.toast.i{border-color:var(--cy)}
+@keyframes tin{from{transform:translateX(30px);opacity:0}}
+#hint{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);font-size:13px;color:var(--mut);background:var(--panel);padding:6px 12px;border-radius:8px;max-width:70vw;text-align:center;transition:opacity 1s}
+#msg{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font:italic 900 clamp(22px,4vw,40px)/1.1 'Exo 2';text-align:center;text-shadow:0 4px 30px #000;opacity:0;transition:opacity .4s;max-width:80vw}
+#pauseBtn{position:absolute;right:14px;top:120px;display:none}
+#touch{display:none}
+.tb{pointer-events:auto;position:absolute;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:rgba(10,16,36,.6);font-weight:800;font-size:14px;touch-action:none}
+.tb.on{background:rgba(255,182,39,.5)}
+@media(max-width:600px){#instr{top:auto;bottom:96px}#tl{width:40vw;padding:8px 10px}#score .big{font-size:22px}#toasts{top:auto;bottom:170px;right:10px}}
+@media (pointer:coarse){#touch{display:block}#hint{display:none}#pauseBtn{display:block;pointer-events:auto;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}#spd{font-size:40px}#limSign{width:50px;height:50px;font-size:17px;border-width:7px}#speedo{padding:6px 10px;bottom:auto}#mini{width:110px;height:110px;bottom:auto}#score .big{font-size:22px}}
+@media (pointer:coarse) and (orientation:portrait){#speedo{top:96px;right:14px}#pauseBtn{right:14px;top:206px}#mini{left:14px;top:150px}#instr{top:auto;bottom:240px}#toasts{top:270px;bottom:auto;right:10px}#tl{width:52vw}}
+@media (pointer:coarse) and (orientation:landscape){#speedo{top:14px;right:84px}#pauseBtn{right:14px;top:96px}#mini{display:none}#tl{width:min(240px,30vw)}#instr{max-width:40vw}#toasts{top:150px;right:240px;width:min(300px,40vw)}}
+
+</style>
+<div id="hud" hidden>
+  <div id="tl" class="pn"><div class="who" id="who"></div><div id="score"></div></div>
+  <div id="instr" class="pn"><svg id="iArrow" viewBox="0 0 48 48"></svg><div id="iTxt"><b></b><span></span></div></div>
+  <div id="tr"><div id="limSign">50</div><div id="zone"></div></div>
+  <div id="speedo" class="pn">
+    <svg class="ind" id="indL" viewBox="0 0 30 30"><path d="M2 15 14 4v7h14v8H14v7z" fill="#4be38a"/></svg>
+    <div><div id="beltI">BELT</div><div id="spd">0</div><div id="spdU">km/h</div></div>
+    <svg class="ind" id="indR" viewBox="0 0 30 30"><path d="M28 15 16 4v7H2v8h14v7z" fill="#4be38a"/></svg>
+  </div>
+  <canvas id="mini" width="380" height="380"></canvas>
+  <div id="toasts"></div>
+  <div id="msg"></div>
+  <div id="hint"></div>
+  <button id="pauseBtn" aria-label="Pause">II</button>
+  <div id="touch">
+    <button class="tb" data-k="left" style="left:16px;bottom:24px">◀</button>
+    <button class="tb" data-k="right" style="left:92px;bottom:24px">▶</button>
+    <button class="tb" data-k="down" style="right:96px;bottom:24px">BRK</button>
+    <button class="tb" data-k="up" style="right:16px;bottom:60px;width:72px;height:96px;border-radius:20px">GAS</button>
+    <button class="tb" data-k="indL" style="left:16px;bottom:104px;width:52px;height:52px">⇦</button>
+    <button class="tb" data-k="indR" style="left:104px;bottom:104px;width:52px;height:52px">⇨</button>
+    <button class="tb" data-k="belt" style="left:16px;bottom:168px;width:52px;height:52px;font-size:11px">BELT</button>
+    <button class="tb" data-k="cam" style="right:16px;bottom:168px;width:52px;height:52px;font-size:11px">CAM</button>
+  </div>
+</div>
+
+<style>
+.dlg{background:rgba(4,7,18,.86);display:grid;place-items:center;padding:20px}
+.card{background:#0c1430;border:1px solid var(--line);border-radius:18px;padding:clamp(20px,3vw,34px);width:min(720px,100%);max-height:calc(100vh - 40px);overflow:auto}
+.card h2{margin:0;font:italic 900 clamp(30px,5vw,48px)/1 'Exo 2';text-transform:uppercase}
+.card h2.ok{color:var(--grn)}.card h2.no{color:var(--red)}
+.card .sub{color:var(--mut);margin:8px 0 16px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.btns button{min-height:46px;padding:10px 20px;border-radius:10px;border:1px solid var(--line);background:#16214a;font-weight:700}
+.btns button.pri{background:var(--amb);color:#1a0d00;border-color:var(--amb)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-size:12px;font-weight:600}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sev{display:inline-block;font-size:11px;font-weight:800;padding:2px 6px;border-radius:5px;background:var(--amb);color:#1a0d00;white-space:nowrap}
+.sev.M{background:var(--org)}.sev.S{background:var(--red);color:#fff}.sev.i{background:var(--cy)}
+td small{display:block;color:var(--mut)}
+</style>
+<section id="pause" class="ov dlg" hidden><div class="card"><h2 data-t="paused"></h2><p class="sub" data-t="keys"></p><div class="btns"><button class="pri" id="bResume" data-t="resume"></button><button id="bRetry1" data-t="retry"></button><button id="bMenu1" data-t="menu"></button></div></div></section>
+<section id="result" class="ov dlg" hidden><div class="card" id="resCard"></div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
