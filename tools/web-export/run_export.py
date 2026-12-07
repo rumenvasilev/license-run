@@ -38,12 +38,14 @@ async def main():
         await pg.wait_for_timeout(5000)
         await pg.add_script_tag(content=read('examples/js/exporters/GLTFExporter.js'))
         await pg.add_script_tag(content=read('examples/js/utils/BufferGeometryUtils.js'))
+        await pg.add_script_tag(path=os.path.join(HERE, 'city3d.js'))
         await pg.add_script_tag(path=os.path.join(HERE, 'export.js'))
         res = await pg.evaluate('() => window.__export()')
         await b.close()
     models, data, ui = os.path.join(OUT, 'Models'), os.path.join(OUT, 'Data'), os.path.join(OUT, 'UI')
     for d in (models, data, ui): os.makedirs(d, exist_ok=True)
     for k, v in res.items():
+        if k == 'cityStats': print('3D facades:', v); continue
         if k == 'vehMeta': json.dump(v, open(os.path.join(data, 'vehicles.json'), 'w'), indent=1)
         elif k == 'instances': json.dump(v, open(os.path.join(data, 'instances.json'), 'w'), separators=(',', ':'))
         elif k == 'protoGeo': json.dump(v, open(os.path.join(data, 'protogeo.json'), 'w'), separators=(',', ':'))

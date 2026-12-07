@@ -14,6 +14,8 @@ namespace LicenceRun
         public Texture2D glowTex;
         Material lampMat, glowMat;
         readonly List<Material> photoMats = new List<Material>();
+        // window glass and shop interiors that glow at night (materials named LR_lit*), with their night colour
+        readonly Dictionary<Material, Color> litMats = new Dictionary<Material, Color>();
         readonly List<GameObject> lampGlows = new List<GameObject>();
         readonly Dictionary<int, Material[]> discs = new Dictionary<int, Material[]>();
         readonly List<KeyValuePair<Node, int>> lightHeads = new List<KeyValuePair<Node, int>>();
@@ -39,6 +41,10 @@ namespace LicenceRun
                     var m = ms[i];
                     if (MatUtil.Named(m, "LR_lampHead")) { ms[i] = lampMat; changed = true; }
                     else if (MatUtil.Named(m, "LR_glow")) { ms[i] = glowMat; changed = true; }
+                    else if (MatUtil.Named(m, "LR_lit"))
+                    {
+                        if (!litMats.ContainsKey(m)) litMats[m] = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.white;
+                    }
                     else if (MatUtil.Named(m, "LR_photo"))
                     {
                         var inst = new Material(m);
@@ -89,10 +95,20 @@ namespace LicenceRun
                     var mr = go.AddComponent<MeshRenderer>();
                     mr.sharedMaterial = mats[0];
                     if (isGlow || mats[0] == lampMat) { mr.shadowCastingMode = ShadowCastingMode.Off; mr.receiveShadows = false; }
+                    // facade trim, glass and doors are too small to need shadows of their own
+                    else if (NoShadow(match)) mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mesh.UploadMeshData(true); // GPU copy only: the facades are large
                 }
                 if (isGlow) lampGlows.Add(parent.gameObject);
                 Object.Destroy(pt.gameObject);
             }
+        }
+
+        static bool NoShadow(string proto)
+        {
+            foreach (var p in new[] { "proto_f_frame", "proto_f_glass", "proto_f_shopGlass", "proto_f_dress", "proto_f_door", "proto_f_bracket" })
+                if (proto.StartsWith(p, System.StringComparison.Ordinal)) return true;
+            return false;
         }
 
         static IEnumerable<Mesh> Combine(Dictionary<string, object> g, List<object> list)
@@ -108,6 +124,9 @@ namespace LicenceRun
             }
             var idx = new int[I.Count];
             for (int i = 0; i < I.Count; i++) idx[i] = (int)MiniJson.F(I[i]);
+            // wuv > 0: texture coordinates from world position (metres per tile), so brick and stone keep
+            // their true scale however far a facade part is stretched
+            float wuv = g.ContainsKey("wuv") ? MiniJson.F(g["wuv"]) : 0f;
             int per = Mathf.Max(1, 120000 / Mathf.Max(1, nv));
             for (int start = 0; start < list.Count; start += per)
             {
@@ -127,7 +146,13 @@ namespace LicenceRun
                         V[vo + i] = new Vector3(-(rx + tx), y + ty, rz + tz);
                         float nx = pn[i].x * c + pn[i].z * s, nz = -pn[i].x * s + pn[i].z * c;
                         Nn[vo + i] = new Vector3(-nx, pn[i].y, nz);
-                        Uv[vo + i] = pu[i];
+                        if (wuv > 0)
+                        {
+                            float wx = rx + tx, wy = y + ty, wz = rz + tz;
+                            float ax = Mathf.Abs(nx), ay = Mathf.Abs(pn[i].y), az = Mathf.Abs(nz);
+                            Uv[vo + i] = ay > .7f ? new Vector2(wx, wz) / wuv : ax > az ? new Vector2(wz, wy) / wuv : new Vector2(wx, wy) / wuv;
+                        }
+                        else Uv[vo + i] = pu[i];
                     }
                     int to = k * idx.Length;
                     for (int i = 0; i < idx.Length; i += 3)
@@ -196,6 +221,7 @@ namespace LicenceRun
         {
             foreach (var g in lampGlows) g.SetActive(n);
             lampMat.SetColor("_Color", n ? GameData.Hex(0xffd7a0) : GameData.Hex(0x9a9a9a));
+            foreach (var kv in litMats) MatUtil.SetEmission(kv.Key, n ? kv.Value : Color.black);
             foreach (var m in photoMats)
             {
                 MatUtil.SetBase(m, n ? new Color(.3f, .3f, .3f, 1f) : Color.white);

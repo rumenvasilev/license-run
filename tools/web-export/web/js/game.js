@@ -268,10 +268,11 @@ function buildCity(){
  const sideM=new THREE.MeshStandardMaterial({map:sideT,color:0xb9a597,roughness:.9});sideM.userData.photo=1;bMats.push(sideM);
  const mats=[...facM,sideM,MAT.roof];const SI=facM.length,RI=SI+1,SHOP=FACADES.findIndex(f=>f.shop);
  const bodies=FACADES.map((f,i)=>i).filter(i=>!FACADES[i].shop);const parts=[];
- const add=(cx,cz,w,ry,fi)=>{const f=FACADES[fi];const D=14;let y=.15;const sc=w/f.w;
-  if(f.kind==='upper'||f.kind==='low'&&Math.random()<.5){const sh=FACADES[SHOP].h*(w/FACADES[SHOP].w>1.3?1:w/FACADES[SHOP].w>0.6?w/FACADES[SHOP].w:1);const hh=4.6;
+ window.__cityB=[];
+ const add=(cx,cz,w,ry,fi)=>{const f=FACADES[fi];const D=14;let y=.15;const sc=w/f.w;const rec={cx,cz,w,ry,fi,D,y0:y,shop:0,h:0};window.__cityB.push(rec);
+  if(f.kind==='upper'||f.kind==='low'&&Math.random()<.5){rec.shop=4.6;const sh=FACADES[SHOP].h*(w/FACADES[SHOP].w>1.3?1:w/FACADES[SHOP].w>0.6?w/FACADES[SHOP].w:1);const hh=4.6;
    parts.push([boxUVf(w,hh,D,1),[SHOP,SHOP,RI,RI,SI,SHOP],mtx(cx,y+hh/2,cz,0,ry,0)]);y+=hh}
-  const h=f.h*sc;parts.push([boxUVf(w,h,D,1),[fi,fi,RI,RI,SI,fi],mtx(cx,y+h/2,cz,0,ry,0)]);y+=h;
+  const h=f.h*sc;rec.h=h;parts.push([boxUVf(w,h,D,1),[fi,fi,RI,RI,SI,fi],mtx(cx,y+h/2,cz,0,ry,0)]);y+=h;
   parts.push([boxUVf(w+.25,.45,D+.25),[SI,SI,RI,RI,SI,SI],mtx(cx,y+.2,cz,0,ry,0)])};
  const pickFit=rem=>{const c=bodies.filter(i=>FACADES[i].w*.8<=rem);return c.length?pick(c):null};
  const run=(len,place)=>{let s=0;while(len-s>5){let fi=pickFit(len-s);let w;if(fi==null){fi=bodies.reduce((a,b)=>FACADES[a].w<FACADES[b].w?a:b);w=len-s}else{w=Math.min(FACADES[fi].w*rnd(.88,1.1),len-s);if(len-s-w<8)w=len-s}place(s,w,fi);s+=w}};

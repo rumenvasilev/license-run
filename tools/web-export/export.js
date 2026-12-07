@@ -47,7 +47,13 @@ window.__export = async function(){
   world.children.forEach(o=>{ if(o.isInstancedMesh && !o.name) o.name='inst_'+(o.geometry.type||'g'); });
   const city=world.getObjectByName('city');
   (Array.isArray(city.material)?city.material:[city.material]).forEach((m,i)=>{ if(m.userData.photo){ m.name='LR_photo_'+i; m.emissiveIntensity=1; } else if(!m.name) m.name='LR_roof'; });
+  // 3D facades (city3d.js) replace the photo-on-box city: keep its brick texture, drop the mesh
+  const brickTex = city.material[city.material.length - 2].map;
+  const city3d = window.LR_buildCity3D(window.__cityB, brickTex);
+  out.cityStats = city3d.userData.stats;
   const wc = world.clone(true);
+  wc.remove(wc.getObjectByName('city'));
+  wc.add(city3d);
   // materials are shared by clone (ok). keep glows visible for export
   wc.traverse(o=>{ o.visible=true; });
   // instanced meshes -> one prototype mesh + transform list (rebuilt in Unity)
@@ -63,6 +69,7 @@ window.__export = async function(){
       for(let i=0;i<P.count;i++){ geo.p.push(r(P.getX(i),1e4),r(P.getY(i),1e4),r(P.getZ(i),1e4)); if(N) geo.n.push(r(N.getX(i),1e3),r(N.getY(i),1e3),r(N.getZ(i),1e3)); if(UV) geo.uv.push(r(UV.getX(i),1e4),r(UV.getY(i),1e4)); }
       if(g.index){ for(let i=0;i<g.index.count;i++) geo.i.push(g.index.getX(i)); } else { for(let i=0;i<P.count;i++) geo.i.push(i); }
       const grp = g.groups && g.groups.length ? g.groups.map(x=>[x.start,x.count,x.materialIndex]) : null; if(grp) geo.groups=grp;
+      if(g.userData && g.userData.wuv) geo.wuv=g.userData.wuv;
       protoGeo[name]=geo; }
     const mesh=new THREE.Mesh(im.geometry, im.material); mesh.name=name; im.parent.add(mesh); im.parent.remove(im);
   }
