@@ -64,7 +64,10 @@ SETUP = r'''
   const ic = W.D.ICs[0];
   const br = bridgeR.br[0], bs = (br[0] + br[1]) / 2; let bi = 0; while (bi < bridgeR.S.length - 1 && bridgeR.S[bi] < bs) bi++;
   const bp = bridgeR.pts[bi], bq = bridgeR.pts[Math.min(bridgeR.pts.length - 1, bi + 3)], btx = bq[0] - bp[0], btz = bq[1] - bp[1], bl = Math.hypot(btx, btz);
-  window.__views = [
+  const jv = []; for (const n of N) { if (n.town || n.kind !== 'j' || !n.arms.some(a => W.edges[a.e].kind === 'over')) continue;
+    for (const a of n.arms) { const e = W.edges[a.e]; if (e.kind === 'over') continue; const i = a.end === 0 ? Math.min(25, e.pts.length - 1) : Math.max(0, e.pts.length - 26); const p = e.pts[i];
+      jv.push([p[0], e.ys[i] + 2.2, p[1], n.x, n.y + 1, n.z]); } }
+  window.__views = [...jv.slice(0, 4), 
     along(rad, 30, 0, 1.6, 1.75),                              // town: driving out on a radial street
     along(rad, Math.max(0, rad.len - 45), 0, 1.6, 1.75),
     along(ring, ring.len * .4, 0, 1.6, 1.75),                  // town: ring street

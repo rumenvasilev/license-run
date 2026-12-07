@@ -103,8 +103,21 @@
         const town = N[r.a].town && N[r.b].town; if (town) return;
         const [sl, sr] = SH(r), dy = .02 + (ri % 7) * .0015;
         strip(mb, r.pts, r.y, -r.half - sl, r.half + sr, dy, 7);
-        // skirts hide the gap to the terrain beside embankments
-        wall(mbs, r.pts, r.y, r.half + sr, dy, -1.6, 1); wall(mbs, r.pts, r.y, -r.half - sl, dy, -1.6, -1);
+        // embankment / cutting slopes from the road edge down (or up) to the terrain, grassed; none under bridges
+        const F = frames(r.pts), S = cumLen(r.pts);
+        for (const sd of [1, -1]) {
+          const edge = sd > 0 ? r.half + sr : r.half + sl;
+          let prev = -1;
+          for (let i = 0; i < r.pts.length; i++) {
+            if (r.br.some(b => S[i] > b[0] + 2 && S[i] < b[1] - 2)) { prev = -1; continue; }
+            const p = r.pts[i], f = F[i], ex = p[0] + f.rx * sd * edge, ez = p[1] + f.rz * sd * edge, ey = r.y[i] + dy - .01;
+            const drop = ey - tH(ex + f.rx * sd * 1.5, ez + f.rz * sd * 1.5), out = edge + clamp(Math.abs(drop) * 1.7 + .8, 1, 18);
+            const ox = p[0] + f.rx * sd * out, oz = p[1] + f.rz * sd * out, oy = tH(ox, oz) - .15;
+            const a = mbs.v(ex, ey, ez, 0, 1, 0, ex / 7, ez / 7), b = mbs.v(ox, oy, oz, 0, 1, 0, ox / 7, oz / 7);
+            if (prev >= 0) { if (sd > 0) mbs.quad(prev, prev + 1, b, a); else mbs.quad(prev, a, b, prev + 1); }
+            prev = a;
+          }
+        }
       });
       // rural junction pads
       // the pad follows the roads' own grades (a flat disc would cover sloping roads, and cars on them)
@@ -122,7 +135,8 @@
       }
       // town exit stubs (between the town ground and the gates)
       R.forEach((r, ri) => { if (!(r.kind === 'town' && !(N[r.a].town && N[r.b].town))) return; strip(mb, r.pts, r.y, -r.half - .4, r.half + .4, .025, 7); });
-      mesh(mb, asph, 'roads'); mesh(mbs, concrete, 'roadSkirts'); }
+      const slope = grass.clone(); slope.name = 'LR_slope'; slope.side = T.DoubleSide;
+      mesh(mb, asph, 'roads'); mesh(mbs, slope, 'roadSlopes'); }
     // ---------------- markings (on the logical edges, so they stop at the junctions)
     { const mb = new MB();
       const dashes = (pts, ys, l, w, dash, gap, y0) => {

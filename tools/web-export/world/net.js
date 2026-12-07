@@ -300,6 +300,14 @@
       // country roads must not dip into the motorway where they pass over it (none cross at grade)
     }
     // ---------------- bridges: spans high above the ground or over the river / motorway
+    // only where the road crosses the river or passes over another road: elsewhere a high road stands on
+    // an embankment (a deck with parapets on ground level reads as a walled road)
+    const BH = new Map(), BC = 20, bk = (x, z) => Math.floor(x / BC) + ',' + Math.floor(z / BC);
+    for (const r of R) { if (town(r)) continue; for (let i = 0; i < r.pts.length; i += 2) { const k = bk(r.pts[i][0], r.pts[i][1]); if (!BH.has(k)) BH.set(k, []); BH.get(k).push([r.pts[i][0], r.pts[i][1], r.y[i], r]); } }
+    const over = (r, x, z, y) => { const cx = Math.floor(x / BC), cz = Math.floor(z / BC);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = BH.get((cx + a) + ',' + (cz + b)); if (!L) continue;
+        for (const q of L) { const o = q[3]; if (o === r || o.a === r.a || o.a === r.b || o.b === r.a || o.b === r.b) continue;
+          if (hyp(x - q[0], z - q[1]) < o.half + r.half + 6 && y - q[2] > 4) return true; } } return false; };
     for (const r of R) {
       r.br = [];
       if (town(r)) continue;
@@ -307,7 +315,7 @@
       const flag = r.pts.map((p, i) => {
         if (r.overpass) { const q = nearestOn(D.AX, p[0], p[1]); return q.d < 26; }
         const q = nearestOn(RIVER, p[0], p[1]); if (q.d < RIVER_W / 2 + 14) return true;
-        return r.y[i] - T0(p[0], p[1]) > 6.5;
+        return over(r, p[0], p[1], r.y[i]);
       });
       for (let i = 0; i <= flag.length; i++) {
         const f = i < flag.length && flag[i];
@@ -340,6 +348,31 @@
       else if (n.kind === 'end') H = 22;
       else H = 3; // gate
       n.H = H;
+    }
+    // ---------------- no bridge decks (and their parapets) through junctions or alongside slip roads:
+    // there the road stands on an embankment instead (river crossings always stay bridges)
+    {
+      const ramps = R.filter(r => r.kind === 'ramp'), mws = R.filter(r => r.kind === 'mw');
+      for (const r of R) {
+        if (!r.br.length) continue;
+        const A = N[r.a], B = N[r.b], keep = [];
+        const blocked = i => {
+          const p = r.pts[i];
+          if (nearestOn(RIVER, p[0], p[1]).d < RIVER_W / 2 + 14) return false;
+          if (hyp(p[0] - A.x, p[1] - A.z) < A.H + 12 || hyp(p[0] - B.x, p[1] - B.z) < B.H + 12) return true;
+          const others = r.kind === 'mw' ? ramps : r.kind === 'ramp' ? mws : [];
+          return others.some(o => nearestOn(o.pts, p[0], p[1]).d < o.half + r.half + 6);
+        };
+        for (const [s0, s1] of r.br) {
+          let open = -1;
+          for (let i = 0; i <= r.pts.length; i++) {
+            const inside = i < r.pts.length && r.S[i] >= s0 && r.S[i] <= s1 && !blocked(i);
+            if (inside && open < 0) open = i;
+            if (!inside && open >= 0) { if (r.S[i - 1] - r.S[open] > 15) keep.push([r.S[open], r.S[i - 1]]); open = -1; }
+          }
+        }
+        r.br = keep;
+      }
     }
     // ---------------- logical edges: road polylines trimmed to the node boundaries
     const edges = [];
