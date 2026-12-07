@@ -480,9 +480,14 @@
       const f = faces[fi]; let poly = polys[fi];
       if (area(poly) < 0) poly = poly.slice().reverse();   // positive area: inward normal is (-dz, dx)
       const half = Math.max(...f.map(h => h.r.half));
-      const kerb = insetPoly(poly, half);                   // kerb line (block edge)
+      // kerb line (block edge); a miter inset spikes out at sharp corners: keep only points that lie
+      // inside the face and at least a half street width from every street centre line
+      const inFace = (x, z) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const A = poly[i], B = poly[j]; if ((A[1] > z) !== (B[1] > z) && x < (B[0] - A[0]) * (z - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
+      const segD = (x, z) => { let d = 1e9; for (let i = 0; i < poly.length; i++) { const A = poly[i], B = poly[(i + 1) % poly.length], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = clamp(((x - A[0]) * dx + (z - A[1]) * dz) / l2, 0, 1); d = Math.min(d, hyp(x - A[0] - dx * t, z - A[1] - dz * t)); } return d; };
+      const kerb = resample(insetPoly(poly, half).concat([insetPoly(poly, half)[0]]), 2).slice(0, -1).filter(p => inFace(p[0], p[1]) && segD(p[0], p[1]) >= half - .25);
       const ring = Math.max(...f.map(h => (h.r.ring !== undefined ? h.r.ring : -1)));
       const plaza = f.every(h => h.r.ring === 0);
+      if (kerb.length < 4) continue;
       blocks.push({ kerb: resample(kerb.concat([kerb[0]]), 4).slice(0, -1), plaza, ring, streets: f.map(h => h.r.id) });
     }
     return blocks;
@@ -518,7 +523,10 @@
       edges: W.edges.map(e => ({ id: e.id, a: e.a, b: e.b, zone: e.zone, lanes: e.lanes, oneway: e.oneway, median: e.median, posted: e.posted, half: r2(e.half), kind: e.kind,
         p: e.pts.flatMap((p, i) => [r2(p[0]), r2(p[1]), r2(e.ys[i])]), br: e.br.map(b => [r1(b[0]), r1(b[1])]), cross: e.cross })),
       blocks: W.blocks.map(b => { let P = b.kerb.slice(); let A = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) P.reverse();
-        return { k: P.flatMap(p => [r1(p[0]), r1(p[1])]), w: insetPoly(P, 4.6).flatMap(p => [r1(p[0]), r1(p[1])]), plaza: !!b.plaza, ring: b.ring }; }),
+        const inK = (x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const A = P[i], B = P[j]; if ((A[1] > z) !== (B[1] > z) && x < (B[0] - A[0]) * (z - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
+        const kD = (x, z) => { let d = 1e9; for (let i = 0; i < P.length; i++) { const A = P[i], B = P[(i + 1) % P.length], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (z - A[1]) * dz) / l2)); d = Math.min(d, Math.hypot(x - A[0] - dx * t, z - A[1] - dz * t)); } return d; };
+        const Wl = insetPoly(P, 4.6).filter(p => inK(p[0], p[1]) && kD(p[0], p[1]) >= 4.3);
+        return { k: P.flatMap(p => [r1(p[0]), r1(p[1])]), w: Wl.flatMap(p => [r1(p[0]), r1(p[1])]), plaza: !!b.plaza, ring: b.ring }; }),
       // design roads (centre to centre, not trimmed at junctions) with their shoulders: the drivable surface
       roads: W.R.map(r => { const sh = r.kind === 'mw' ? [.9, 2.6] : r.kind === 'ramp' ? [.7, 1.3] : r.kind === 'town' ? [.1, .1] : [.5, .6];
         return { id: r.id, kind: r.kind, half: r2(r.half), sl: sh[0], sr: sh[1], town: !!(W.N[r.a].town && W.N[r.b].town), p: r.pts.flatMap((p, i) => [r2(p[0]), r2(p[1]), r2(r.y[i])]), br: r.br.map(b => [r1(b[0]), r1(b[1])]) }; }),

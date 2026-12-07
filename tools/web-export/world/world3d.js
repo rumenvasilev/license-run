@@ -181,7 +181,7 @@
       const mg = new MB();
       for (const b of W.blocks) {
         if (!(b.ring >= 3)) continue;
-        let P = b.kerb.slice(); if (area(P) < 0) P.reverse(); P = inset(P, 4.6); const base = mg.count;
+        let K = b.kerb.slice(); if (area(K) < 0) K.reverse(); const P = inset(K, 4.6).filter(p => inPoly(K, p[0], p[1]) && distPoly(K, p[0], p[1]) >= 4.3); if (P.length < 4) continue; const base = mg.count;
         const tri = T.ShapeUtils.triangulateShape(P.map(p => new T.Vector2(p[0], p[1])), []);
         for (const p of P) mg.v(p[0], .165, p[1], 0, 1, 0, p[0] / 7, p[1] / 7);
         for (const t of tri) mg.tri(base + t[0], base + t[2], base + t[1]);
@@ -395,6 +395,10 @@
   // become rows (one straight facade line each). Corners are shared so facades don't intersect.
   function townRows(W, sidewalk, D) {
     const rows = [], R = W.R, N = W.N;
+    // street samples hashed by 10 m cells: distance from a point to the nearest street edge
+    const SH = new Map(), C = 10, hk = (x, z) => Math.floor(x / C) + ',' + Math.floor(z / C);
+    for (const r of R) { if (r.kind !== 'town') continue; for (let i = 0; i < r.pts.length; i++) { const k = hk(r.pts[i][0], r.pts[i][1]); if (!SH.has(k)) SH.set(k, []); SH.get(k).push([r.pts[i][0], r.pts[i][1], r.half]); } }
+    const edgeDist = (x, z) => { let d = 1e9; const cx = Math.floor(x / C), cz = Math.floor(z / C); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const L = SH.get((cx + a) + ',' + (cz + b)); if (L) for (const q of L) d = Math.min(d, hyp(x - q[0], z - q[1]) - q[2]); } return d; };
     const streetAt = (x, z) => { let best = null; for (const r of R) { if (r.kind !== 'town') continue; const q = LRNET.nearestOn(r.pts, x, z); if (!best || q.d < best.d) best = { d: q.d, r }; } return best ? best.r : null; };
     for (const b of W.blocks) {
       if (b.plaza || b.ring >= 3) continue;
@@ -429,10 +433,22 @@
         const ax = r.p0[0] + r.tx * r.t0, az = r.p0[1] + r.tz * r.t0, cx = ax + r.tx * L / 2, cz = az + r.tz * L / 2;
         // outward normal (away from the block) for a positive-area loop: (dz, -dx)
         const nx = r.tz, nz = -r.tx, th = Math.atan2(nx, nz);
-        const st = streetAt(cx + nx * (sidewalk + 3), cz + nz * (sidewalk + 3));
+        // keep only the part of the row whose whole depth stays clear of the streets (junction corners)
+        let best = null, run = null;
+        for (let u = -L / 2; u <= L / 2 + 1e-6; u += 1) {
+          let ok = true;
+          for (const dd of [0, 3.5, 7, 10.5, 14]) if (edgeDist(cx - r.tx * u - nx * dd, cz - r.tz * u - nz * dd) < 3.4) { ok = false; break; }
+          if (ok) { if (!run) run = [u, u]; else run[1] = u; if (!best || run[1] - run[0] > best[1] - best[0]) best = run.slice(); }
+          else run = null;
+        }
+        if (!best || best[1] - best[0] < 5) continue;
+        const Lc = best[1] - best[0], uc = (best[0] + best[1]) / 2;
+        const cx2 = cx - r.tx * uc, cz2 = cz - r.tz * uc;
+        const trimmed = Lc < L - .5;
+        const st = streetAt(cx2 + nx * (sidewalk + 3), cz2 + nz * (sidewalk + 3));
         // the context's u axis runs along U = (cos th, -sin th) = -t: so u = -L/2 is at the run's end
-        rows.push({ th, nx, nz, ux: Math.cos(th), uz: -Math.sin(th), x: cx, z: cz, L, ry: th - Math.PI,
-          expFirst: r.exp1, expLast: r.exp0 && false, xRow: true, avenue: !!(st && (st.ring === 2 || st.main)), central: b.ring <= 1, ring: b.ring, bi: 0, bj: 0 });
+        rows.push({ th, nx, nz, ux: Math.cos(th), uz: -Math.sin(th), x: cx2, z: cz2, L: Lc, ry: th - Math.PI,
+          expFirst: r.exp1 && !trimmed, expLast: false, xRow: true, avenue: !!(st && (st.ring === 2 || st.main)), central: b.ring <= 1, ring: b.ring, bi: 0, bj: 0 });
       }
     }
     return rows;
