@@ -4,7 +4,11 @@ window.__export = async function(){
   const scene = L.scene;
   const out = {};
   const exp = new THREE.GLTFExporter();
-  const toGLB = obj => new Promise(res => exp.parse(obj, r => res(r), {binary:true, embedImages:true, maxTextureSize:2048, onlyVisible:false}));
+  // GLTFExporter (r128) ignores group ranges on non-indexed geometry: every material would get the whole mesh.
+  // Give such geometry a trivial index so each group becomes its own primitive.
+  const indexGroups = obj => obj.traverse(o => { const g = o.isMesh && o.geometry; if (g && !g.index && g.groups && g.groups.length > 1) {
+    const n = g.attributes.position.count, a = n > 65535 ? new Uint32Array(n) : new Uint16Array(n); for (let i = 0; i < n; i++) a[i] = i; g.setIndex(new THREE.BufferAttribute(a, 1)); } });
+  const toGLB = obj => { indexGroups(obj); return new Promise(res => exp.parse(obj, r => res(r), {binary:true, embedImages:true, maxTextureSize:2048, onlyVisible:false})); };
   const b64 = buf => { let s=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
   const merge = gs => THREE.BufferGeometryUtils.mergeBufferGeometries(gs);
   // bake instanced meshes into plain meshes
