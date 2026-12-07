@@ -286,7 +286,8 @@ namespace LicenceRun
             limText = UIKit.Label(limImg.transform, "50", 22, GameData.Hex(0x111111), UIKit.fontBold, TextAnchor.MiddleCenter);
             UIKit.Stretch(limText.rectTransform);
             var zb = UIKit.PanelImg(hud, "Zone", UIKit.Panel);
-            UIKit.Place(zb.rectTransform, new Vector2(1, 1), new Vector2(.5f, 1), new Vector2(-46, -84), new Vector2(0, 20));
+            // right-aligned to the screen edge so long zone names (e.g. "Извънградски път") grow leftwards
+            UIKit.Place(zb.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-14, -84), new Vector2(0, 20));
             UIKit.HLayout(zb.gameObject, 0, new RectOffset(8, 8, 1, 1));
             UIKit.Fit(zb.gameObject, true, false);
             zoneText = UIKit.Label(zb.transform, "", 12, UIKit.Mut, UIKit.fontBold);
@@ -305,9 +306,8 @@ namespace LicenceRun
             var mv = UIKit.VLayout(mid.gameObject, 0, null, false);
             mv.childAlignment = TextAnchor.LowerRight;
             beltBox = UIKit.Img(mid, "Belt", UIKit.Red, UIKit.Round6, true);
-            beltBox.fillCenter = false;
             UIKit.LE(beltBox, 48, 20, 48, 20);
-            beltText = UIKit.Label(beltBox.transform, "BELT", 11, UIKit.Red, UIKit.fontBold, TextAnchor.MiddleCenter);
+            beltText = UIKit.Label(beltBox.transform, "BELT", 11, GameData.Hex(0x0b0f14), UIKit.fontBold, TextAnchor.MiddleCenter);
             UIKit.Stretch(beltText.rectTransform);
             spdText = UIKit.Label(mid, "0", 64, UIKit.Cy, UIKit.fontBoldItalic, TextAnchor.LowerRight);
             spdText.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -424,7 +424,6 @@ namespace LicenceRun
             indRImg.color = new Color(1, 1, 1, P.ind == "R" && on ? 1 : .18f);
             beltBox.gameObject.SetActive(S.cls != "A");
             beltBox.color = P.belt ? UIKit.Grn : UIKit.Red;
-            beltText.color = P.belt ? UIKit.Grn : UIKit.Red;
             if (ins.HasValue)
             {
                 var i = ins.Value;

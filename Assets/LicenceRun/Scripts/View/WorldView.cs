@@ -42,6 +42,12 @@ namespace LicenceRun
                     else if (MatUtil.Named(m, "LR_photo"))
                     {
                         var inst = new Material(m);
+                        // the exporter wrote clamp-to-edge samplers for the facade photos, but their UVs tile (0..7)
+                        foreach (var tp in new[] { "_BaseMap", "_EmissionMap" })
+                        {
+                            var tx = inst.HasProperty(tp) ? inst.GetTexture(tp) : null;
+                            if (tx != null) tx.wrapMode = TextureWrapMode.Repeat;
+                        }
                         photoMats.Add(inst);
                         ms[i] = inst; changed = true;
                     }
