@@ -107,10 +107,18 @@
         wall(mbs, r.pts, r.y, r.half + sr, dy, -1.6, 1); wall(mbs, r.pts, r.y, -r.half - sl, dy, -1.6, -1);
       });
       // rural junction pads
+      // the pad follows the roads' own grades (a flat disc would cover sloping roads, and cars on them)
+      const padY = (n, x, z) => { let best = null; for (const r of R) { if (r.a !== n.id && r.b !== n.id) continue; const q = LRNET.nearestOn(r.pts, x, z); if (!best || q.d < best.d) best = { d: q.d, y: lerp(r.y[q.i], r.y[Math.min(r.y.length - 1, q.i + 1)], q.t) }; } return best ? best.y : n.y; };
       for (const n of N) if (!n.town && (n.kind === 'j' || n.kind === 'bend' || n.kind === 'gate' || n.kind === 'end')) {
-        const c = mb.v(n.x, n.y + .03, n.z, 0, 1, 0, n.x / 7, n.z / 7), K = 20, rr = n.H + 3;
-        for (let k = 0; k <= K; k++) { const th = k / K * TAU; mb.v(n.x + rr * Math.cos(th), n.y + .03, n.z + rr * Math.sin(th), 0, 1, 0, (n.x + rr * Math.cos(th)) / 7, (n.z + rr * Math.sin(th)) / 7); }
-        for (let k = 0; k < K; k++) mb.tri(c, c + 2 + k, c + 1 + k);
+        const K = 24, rr = n.H + 3, rings = [0, .35, .7, 1], base = mb.count;
+        mb.v(n.x, n.y + .01, n.z, 0, 1, 0, n.x / 7, n.z / 7);
+        for (let j = 1; j < rings.length; j++) for (let k = 0; k < K; k++) {
+          const th = k / K * TAU, x = n.x + rr * rings[j] * Math.cos(th), z = n.z + rr * rings[j] * Math.sin(th);
+          mb.v(x, padY(n, x, z) + .01, z, 0, 1, 0, x / 7, z / 7);
+        }
+        const at = (j, k) => base + 1 + (j - 1) * K + (k % K);
+        for (let k = 0; k < K; k++) mb.tri(base, at(1, k + 1), at(1, k));
+        for (let j = 1; j < rings.length - 1; j++) for (let k = 0; k < K; k++) mb.quad(at(j, k), at(j, k + 1), at(j + 1, k + 1), at(j + 1, k));
       }
       // town exit stubs (between the town ground and the gates)
       R.forEach((r, ri) => { if (!(r.kind === 'town' && !(N[r.a].town && N[r.b].town))) return; strip(mb, r.pts, r.y, -r.half - .4, r.half + .4, .025, 7); });
@@ -150,7 +158,7 @@
           const cx = q[0] - tx * .6, cz = q[1] - tz * .6, Y = yy[m] + y0;
           const A = mb.v(cx + rx * l0 - tx * w / 2, Y, cz + rz * l0 - tz * w / 2, 0, 1, 0, 0, 0), B = mb.v(cx + rx * l1 - tx * w / 2, Y, cz + rz * l1 - tz * w / 2, 0, 1, 0, 1, 0);
           const C = mb.v(cx + rx * l1 + tx * w / 2, Y, cz + rz * l1 + tz * w / 2, 0, 1, 0, 1, 1), Dd = mb.v(cx + rx * l0 + tx * w / 2, Y, cz + rz * l0 + tz * w / 2, 0, 1, 0, 0, 1);
-          mb.quad(A, Dd, C, B);
+          mb.quad(A, B, C, Dd); // facing up
         }
         // zebra crossings
         for (const s of e.cross) {
@@ -159,7 +167,7 @@
           for (let l = -e.half + .4; l < e.half - .3; l += 1.0) {
             const x0 = cx + F.rx * l, z0 = cz + F.rz * l, x1 = cx + F.rx * (l + .5), z1 = cz + F.rz * (l + .5);
             const a = mb.v(x0 - F.tx * 2, Y, z0 - F.tz * 2, 0, 1, 0, 0, 0), b = mb.v(x1 - F.tx * 2, Y, z1 - F.tz * 2, 0, 1, 0, 1, 0), c = mb.v(x1 + F.tx * 2, Y, z1 + F.tz * 2, 0, 1, 0, 1, 1), d = mb.v(x0 + F.tx * 2, Y, z0 + F.tz * 2, 0, 1, 0, 0, 1);
-            mb.quad(a, d, c, b);
+            mb.quad(a, b, c, d); // facing up
           }
         }
       }

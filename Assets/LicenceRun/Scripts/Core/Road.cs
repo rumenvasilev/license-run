@@ -637,7 +637,7 @@ namespace LicenceRun
             }
             var l = Cell(roadHash, x, z);
             bool road = false, wall = false, rail = false, nearRamp = false;
-            float bestDy = 1e9f, ry = 0;
+            float bestDy = 1e9f, ry = 0, nearLat = 1e9f, nearY = 0;
             if (l != null)
             {
                 foreach (int code in l)
@@ -655,6 +655,7 @@ namespace LicenceRun
                     float dy = Mathf.Abs(sy - yRef);
                     if (r.kind == "ramp" && Mathf.Abs(lat) < r.half + 9 && dy < 4) nearRamp = true;
                     if (dy > 3.5f) continue;
+                    if (Mathf.Abs(lat) < nearLat) { nearLat = Mathf.Abs(lat); nearY = sy; }
                     float L = -r.half - r.sl, R = r.half + r.sr;
                     if (lat >= L && lat <= R)
                     {
@@ -673,7 +674,8 @@ namespace LicenceRun
             {
                 if (n.town || !(n.kind == "j" || n.kind == "bend" || n.kind == "gate" || n.kind == "end")) continue;
                 float dx = x - n.x, dz = z - n.z, rr = n.H + 3;
-                if (dx * dx + dz * dz <= rr * rr && Mathf.Abs(n.y - yRef) < 3.5f) { y = n.y; return "road"; }
+                // the junction paving follows the nearest road's grade
+                if (dx * dx + dz * dz <= rr * rr && Mathf.Abs(n.y - yRef) < 3.5f) { y = nearLat < 1e8f ? nearY : n.y; return "road"; }
             }
             if (wall || (rail && !nearRamp)) { y = yRef; return "wall"; }
             y = Terrain(x, z);
