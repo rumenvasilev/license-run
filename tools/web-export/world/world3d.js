@@ -92,7 +92,7 @@
       mesh(mb, grass, 'terrain'); }
     // ---------------- town ground: asphalt disc covering the ring streets (flat, y = 0)
     { const mb = new MB(), rings = W.D.town.rings, rg = rings[3], c = mb.v(0, .01, 0, 0, 1, 0, 0, 0), K = 96;
-      const r = th => W.D.town.ringR(rg.R, th, rg.k) + 6;
+      const r = th => W.D.town.ringR(rg.R, th, rg.k) + 3.9; // to the outer edge of the ring road
       for (let k = 0; k <= K; k++) { const th = k / K * TAU; mb.v(r(th) * Math.cos(th), .01, r(th) * Math.sin(th), 0, 1, 0, r(th) * Math.cos(th) / 7, r(th) * Math.sin(th) / 7); }
       for (let k = 0; k < K; k++) mb.tri(c, c + 2 + k, c + 1 + k);
       mesh(mb, asph, 'townGround'); }
@@ -269,19 +269,24 @@
         for (const sd of [1, -1]) { const l = sd * (r.half + 4.5 + rnd() * 2), x = r.pts[i][0] + F.rx * l, z = r.pts[i][1] + F.rz * l; if (hyp(x, z) < 470) continue; const s = .9 + rnd() * .5; trees.push([x, tH(x, z) - .1, z, rnd() * TAU, s, s, s]); }
       }
     }
-    // town streets: lamps every 28 m on both sides, trees between them
+    // town streets: lamps every 28 m on both sides, trees between them; outside the outer ring road
+    // there is no pavement, so there they stand on the verge
+    const R3 = W.D.town.rings[3], outside = (x, z) => hyp(x, z) > W.D.town.ringR(R3.R, Math.atan2(z, x), R3.k) + 1;
     for (const e of E) {
       if (!e.town) continue;
       const F = frames(e.pts), S = cumLen(e.pts);
       for (let s = 6; s < e.len - 4; s += 28) for (const sd of [1, -1]) {
         let i = 0; while (i < S.length - 2 && S[i + 1] < s) i++;
         if (e.cross.some(c => Math.abs(c - s) < 5)) continue;
-        const f = F[i], l = sd * (e.half + 1.3), x = e.pts[i][0] + f.rx * l, z = e.pts[i][1] + f.rz * l;
+        const f = F[i]; let l = sd * (e.half + 1.3), x = e.pts[i][0] + f.rx * l, z = e.pts[i][1] + f.rz * l;
+        if (outside(x, z)) { l = sd * (e.half + 2.8); x = e.pts[i][0] + f.rx * l; z = e.pts[i][1] + f.rz * l; }
         poles.push([x, 3.2, z]); const hx = x - f.rx * sd * 1.2, hz = z - f.rz * sd * 1.2; heads.push([hx, 6.4, hz, Math.atan2(f.tx, f.tz)]); glows.push([hx, .2, hz, 0, 16, 1, 16]);
         // a tree half-way to the next lamp
         const s2 = s + 14; if (s2 > e.len - 6 || e.cross.some(c => Math.abs(c - s2) < 6)) continue;
         let i2 = 0; while (i2 < S.length - 2 && S[i2 + 1] < s2) i2++;
-        const f2 = F[i2], l2 = sd * (e.half + 1.2), tx = e.pts[i2][0] + f2.rx * l2, tz = e.pts[i2][1] + f2.rz * l2, sc = .75 + rnd() * .3; trees.push([tx, .15, tz, rnd() * TAU, sc, sc, sc]);
+        const f2 = F[i2]; let l2 = sd * (e.half + 1.2), tx = e.pts[i2][0] + f2.rx * l2, tz = e.pts[i2][1] + f2.rz * l2;
+        if (outside(tx, tz)) { l2 = sd * (e.half + 4.5); tx = e.pts[i2][0] + f2.rx * l2; tz = e.pts[i2][1] + f2.rz * l2; }
+        const sc = .75 + rnd() * .3; trees.push([tx, .15, tz, rnd() * TAU, sc, sc, sc]);
       }
     }
     // park trees (loose groups, paths left open)

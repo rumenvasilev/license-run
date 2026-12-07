@@ -530,7 +530,7 @@
       // design roads (centre to centre, not trimmed at junctions) with their shoulders: the drivable surface
       roads: W.R.map(r => { const sh = r.kind === 'mw' ? [.9, 2.6] : r.kind === 'ramp' ? [.7, 1.3] : r.kind === 'town' ? [.1, .1] : [.5, .6];
         return { id: r.id, kind: r.kind, half: r2(r.half), sl: sh[0], sr: sh[1], town: !!(W.N[r.a].town && W.N[r.b].town), p: r.pts.flatMap((p, i) => [r2(p[0]), r2(p[1]), r2(r.y[i])]), br: r.br.map(b => [r1(b[0]), r1(b[1])]) }; }),
-      town: (() => { const rg = W.D.town.rings[3], out = []; for (let k = 0; k < 96; k++) { const th = k / 96 * Math.PI * 2, rr = W.D.town.ringR(rg.R, th, rg.k) + 6; out.push(r1(rr * Math.cos(th)), r1(rr * Math.sin(th))); } return out; })(),
+      town: (() => { const rg = W.D.town.rings[3], out = []; for (let k = 0; k < 96; k++) { const th = k / 96 * Math.PI * 2, rr = W.D.town.ringR(rg.R, th, rg.k) + 3.9; out.push(r1(rr * Math.cos(th)), r1(rr * Math.sin(th))); } return out; })(),
       terrain: { x0: W.TER.x0, z0: W.TER.z0, d: W.TER.d, n: W.TER.n, h: Array.from(W.H, v => r1(v)) },
       routes: W.routes, starts: W.starts, sidewalk: 4.6,
     };

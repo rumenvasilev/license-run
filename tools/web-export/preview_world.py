@@ -68,6 +68,7 @@ SETUP = r'''
     along(rad, 30, 0, 1.6, 1.75),                              // town: driving out on a radial street
     along(rad, Math.max(0, rad.len - 45), 0, 1.6, 1.75),
     along(ring, ring.len * .4, 0, 1.6, 1.75),                  // town: ring street
+    along(R.find(r => r.kind === 'town' && r.ring === 3), 40, 0, 1.6, 1.75),   // outer ring road
     [0, 260, 520, 0, 0, 0],                                     // town from above
     [ic.x - 260, ic.ym + 90, ic.z + 260, ic.x, ic.ym, ic.z],    // interchange from above
     [bp[0] - btz / bl * 90, bridgeR.y[bi] + 6, bp[1] + btx / bl * 90, bp[0], bridgeR.y[bi] - 6, bp[1]],   // a bridge, side view
