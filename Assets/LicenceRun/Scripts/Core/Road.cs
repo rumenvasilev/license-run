@@ -208,7 +208,11 @@ namespace LicenceRun
 
         static float Mod(float a, float m) { float r = a % m; return r < 0 ? r + m : r; }
 
-        public static float LaneLat(Edge e, int lane) { return e.median / 2 + (lane + .5f) * LW; }
+        // Lane 0 is the right-hand (driving) lane, lane 1 the next one to the left (overtaking lane on the
+        // motorway). Lateral offsets grow to the right of the direction of travel, so on a road with a
+        // median the right-hand lane is the one farthest from it.
+        public static float LaneLat(Edge e, int lane) { return e.median / 2 + (e.lanes - 1 - lane + .5f) * LW; }
+        public static int LaneAt(Edge e, float lat) { return Mathf.Clamp(Mathf.RoundToInt(e.lanes - .5f - (lat - e.median / 2) / LW), 0, Mathf.Max(0, e.lanes - 1)); }
 
         /// <summary>Point at the node boundary on an arm, on the incoming (out=false) or outgoing lane.</summary>
         public static BPt Bnd(Node n, int arm, bool outg, int lane)

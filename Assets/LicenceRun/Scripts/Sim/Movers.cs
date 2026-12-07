@@ -63,6 +63,7 @@ namespace LicenceRun
         public float? prevAl;
         public float al, lat;
         public int lane;
+        public Edge laneE;
         public float onLeft, keepT, slowT, tailT, harshT, stopT;
         public Approach app;
         public Entry entry;

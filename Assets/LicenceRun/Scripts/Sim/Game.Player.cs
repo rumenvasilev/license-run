@@ -42,7 +42,7 @@ namespace LicenceRun
             P.view = world.CreateVehicle(sp.mesh, S.cls == "C" ? GameData.Hex(0x2f6fd6) : S.cls == "D" ? GameData.Hex(0xf2c12e) : GameData.Hex(0xff6a1a));
             P.ok = true; P.lim = 50; P.limPrev = null; P.limPrevSet = false; P.zone = "u"; P.sp = sp; P.len = sp.len; P.wid = sp.wid;
             P.v = 0; P.steer = 0; P.belt = S.cls == "A"; P.ind = null; P.indH = null; P.e = null; P.dirS = 1;
-            P.inNode = null; P.inArm = -1; P.outArm = -1; P.headNode = null; P.fromNode = null; P.prevAl = null; P.lane = 0;
+            P.inNode = null; P.inArm = -1; P.outArm = -1; P.headNode = null; P.fromNode = null; P.prevAl = null; P.lane = 0; P.laneE = null;
             P.onLeft = 0; P.keepT = 0; P.slowT = 0; P.tailT = 0; P.harshT = 0; P.app = null; P.entry = null; P.overT.Clear(); P.stopT = 0; P.beltDone = false;
             var from = P.startFrom ?? Road.G[3, 4]; var to = P.startTo ?? Road.G[3, 3];
             var e = Road.EdgeBetween(from, to);
@@ -370,7 +370,9 @@ namespace LicenceRun
             if (e.median > 0)
             {
                 if (lat < 0) Fault("WRONG_WAY", 5);
-                int lane = lat - e.median / 2 < Road.LW ? 0 : 1;
+                int lane = Road.LaneAt(e, lat);
+                // joining a carriageway (from a slip road or a bend) is not a lane change: start from where we are
+                if (P.laneE != e) { P.laneE = e; P.lane = lane; }
                 if (lane != P.lane)
                 {
                     if ((lane == 1 && P.ind != "L") || (lane == 0 && P.ind != "R")) Fault("LANE_NO_IND", 6);

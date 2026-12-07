@@ -245,7 +245,7 @@ namespace LicenceRun
                 if (a.s >= e.len - a.to.H)
                 {
                     var n = a.to;
-                    int laneIn = Mathf.RoundToInt((a.lat - e.median / 2) / Road.LW - .5f);
+                    int laneIn = Road.LaneAt(e, a.lat);
                     a.B = Road.MakeBez(n, a.inArm < 0 ? Road.ArmOf(n, a.from) : a.inArm, a.outArm, Mathf.Max(0, laneIn), 0);
                     a.edgeMode = false;
                     a.u = 0;
