@@ -65,6 +65,7 @@ namespace LicenceRun
         public int lane;
         public Edge laneE;
         public bool justExited;
+        public float stillT;   // seconds standing still
         public float onLeft, keepT, slowT, tailT, harshT, stopT;
         public Approach app;
         public Entry entry;

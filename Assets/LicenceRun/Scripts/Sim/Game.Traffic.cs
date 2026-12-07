@@ -165,6 +165,7 @@ namespace LicenceRun
             foreach (var o in Vehicles())
             {
                 if (o == a) continue;
+                if (Waiting(o)) continue;
                 if (o.inNode == n)
                 {
                     if (o.inArm != a.inArm && Road.Conflict(n, a.inArm, a.outArm, o.inArm, o.outArm)) return true;
@@ -180,6 +181,13 @@ namespace LicenceRun
                 }
             }
             return false;
+        }
+
+        /// <summary>The player standing still at (or just inside) a junction is giving way: traffic with
+        /// right of way must not wait for them, or both wait for ever.</summary>
+        bool Waiting(Mover o)
+        {
+            return o == P && P.stillT > 1.2f;
         }
 
         bool ExitBlocked(AICar a)
@@ -228,7 +236,7 @@ namespace LicenceRun
                     if (a.waitT > a.patience)
                     {
                         bool any = false;
-                        foreach (var o in Vehicles()) if (o != a && o.inNode == n) { any = true; break; }
+                        foreach (var o in Vehicles()) if (o != a && o.inNode == n && !Waiting(o)) { any = true; break; }
                         if (!any) return false;
                     }
                     return true;

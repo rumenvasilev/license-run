@@ -279,6 +279,7 @@ namespace LicenceRun
             foreach (var a in AI) UpdAI(a, dt);
             if (state == "drive" && !examEnd)
             {
+                P.stillT = Mathf.Abs(P.v) < .3f ? P.stillT + dt : 0;
                 Drive(dt);
                 RoadState(dt);
                 Collide();
