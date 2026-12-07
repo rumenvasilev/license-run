@@ -410,7 +410,7 @@ namespace LicenceRun
         public static int? LimitFor(Edge e, string cls)
         {
             var L = S.Co.lim[cls];
-            int? b = e.zone == "u" ? L.u : e.zone == "z30" ? Mathf.Min(30, L.u) : e.zone == "r" ? L.r : L.m;
+            int? b = e.zone == "u" ? L.u : e.zone == "z30" ? Mathf.Min(30, L.u) : e.zone == "r" ? L.r : GameData.MotorwayLimit(S.Co, cls, S.Night);
             if (e.posted > 0) b = b == null ? e.posted : Mathf.Min(b.Value, e.posted);
             return b;
         }

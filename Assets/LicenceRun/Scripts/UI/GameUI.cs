@@ -86,7 +86,7 @@ namespace LicenceRun
             var tag = Bind(UIKit.Label(col, "", 16, UIKit.Mut), "tag");
             UIKit.LE(tag, -1, -1, -1, -1);
 
-            Seg(col, "country", "cc", new[] { "de", "fr", "bg" }, null, true, () => game.OnCountryChanged());
+            Seg(col, "country", "cc", new[] { "de", "fr", "bg", "nl" }, null, true, () => game.OnCountryChanged());
             Seg(col, "language", "lang", new[] { "en", "de", "fr", "bg" }, new[] { "English", "Deutsch", "Français", "Български" }, false, null);
             Seg(col, "vehicle", "cls", new[] { "B", "A", "C", "D" }, null, false, null);
             var row = UIKit.Rect("Row", col);
@@ -198,12 +198,14 @@ namespace LicenceRun
             LimitIcon(rulesLimits, L.u.ToString(), S.t("urban"), false);
             LimitIcon(rulesLimits, "30", S.t("z30"), false);
             LimitIcon(rulesLimits, L.r.ToString(), S.t("rural"), false);
-            LimitIcon(rulesLimits, L.m.HasValue ? L.m.Value.ToString() : "130", S.t("motorway") + (L.m.HasValue ? "" : " · " + S.t("noLimit")), !L.m.HasValue);
+            var mwl = GameData.MotorwayLimit(S.Co, S.cls, S.Night);
+            LimitIcon(rulesLimits, mwl.HasValue ? mwl.Value.ToString() : "130", S.t("motorway") + (mwl.HasValue ? "" : " · " + S.t("noLimit")), !mwl.HasValue);
             string amb = UIKit.Hex(UIKit.Amb);
             var sb = new System.Text.StringBuilder();
             string notes = "";
             if (S.cc == "fr" && (S.cls == "A" || S.cls == "B")) notes += "<size=12><color=#9ba7c9>" + S.t("probNote") + "</color></size>\n";
             if (S.cc == "de" && (S.cls == "A" || S.cls == "B")) notes += "<size=12><color=#9ba7c9>" + S.t("deNote") + "</color></size>\n";
+            if (S.cc == "nl") notes += "<size=12><color=#9ba7c9>" + S.t(S.cls == "A" || S.cls == "B" ? "nlNote" : "nlHeavy") + "</color></size>\n";
             sb.Append(notes);
             sb.Append("<size=12><color=#9ba7c9>" + S.t("postNote") + "</color></size>\n\n");
             sb.Append("<b><color=" + amb + ">" + S.t("scoring") + "</color></b>\n");

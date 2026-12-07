@@ -88,7 +88,9 @@ window.__export = async function(){
     out['cityData_'+key] = {geo: r.protoGeo, inst: r.inst};
   }
   // ---------- signs and traffic lights per country ----------
-  for(const cc of ['de','fr','bg']){
+  // the Netherlands (not in the web game): place-name sign H1 is blue with white letters (RVV 1990 / H01)
+  ref.CO.nl = {i:3, town:'Kleinwaarde', ts:{bg:'#0e4c92', fg:'#ffffff', bd:'#ffffff'}, mw:'#1c5bb0', ra:false, zw:'ZONE'};
+  for(const cc of ['de','fr','bg','nl']){
     const sg = window.LRWORLD.buildSigns(W, cc, ref);
     L.linearize(sg);
     out['signs_'+cc] = b64(await toGLB(sg));

@@ -224,7 +224,7 @@ namespace LicenceRun
             if (model.reason != null)
             {
                 if (model.reason.StartsWith("S:")) reason = S.t("rSerious") + GameData.Fault(model.reason.Substring(2), S.lang)[0];
-                else reason = model.reason == "accum" ? S.t("rAccum") : model.reason == "low" ? S.t("rLow") : S.t("rPts");
+                else reason = model.reason == "accum" ? S.t("rAccum") : model.reason == "repeat" ? S.t("rRepeat") : model.reason == "low" ? S.t("rLow") : S.t("rPts");
             }
             ui.ShowResult(passed, ok, reason, model, log);
         }

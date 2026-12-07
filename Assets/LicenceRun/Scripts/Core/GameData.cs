@@ -84,6 +84,7 @@ namespace LicenceRun
                 CATS.Add(new KeyValuePair<string, int>(MiniJson.S(a[0]), (int)MiniJson.F(a[1])));
             }
             foreach (var p in MiniJson.Arr(root["PAL"])) PAL.Add(Hex((int)MiniJson.F(p)));
+            AddNetherlands();
             var vs = MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/vehicles").text));
             foreach (var kv in vs)
             {
@@ -91,6 +92,39 @@ namespace LicenceRun
                 VehSize[kv.Key] = new Vector2(MiniJson.F(o["L"]), MiniJson.F(o["W"]));
             }
         }
+
+        // ---------------- the Netherlands (not in the web version's data.json)
+        // Limits: RVV 1990 art. 20 (built-up areas: 50 for motor vehicles), art. 21 (outside: 80; autosnelweg 130),
+        // art. 22 (lorries and buses 80, T100 buses 100). On most motorways a 100 km/h limit applies 06:00–19:00
+        // (Rijkswaterstaat): see MotorwayLimit. Place-name sign H1: blue with white letters. Traffic lights go
+        // green, yellow, red (no red + yellow phase).
+        static void AddNetherlands()
+        {
+            var c = new Country { id = "nl", i = 3, town = "Kleinwaarde", tsBg = "#0e4c92", tsFg = "#ffffff", tsBd = "#ffffff", mw = "#1c5bb0", ra = false, zw = "ZONE" };
+            c.lim["A"] = new SpeedLimits { u = 50, r = 80, m = 130 };
+            c.lim["B"] = new SpeedLimits { u = 50, r = 80, m = 130 };
+            c.lim["C"] = new SpeedLimits { u = 50, r = 80, m = 80 };
+            c.lim["D"] = new SpeedLimits { u = 50, r = 80, m = 80 };
+            CO["nl"] = c;
+        }
+
+        /// <summary>Motorway limit for a class: the Netherlands lowers 130 to 100 from 06:00 to 19:00 on most motorways.</summary>
+        public static int? MotorwayLimit(Country c, string cls, bool night)
+        {
+            var m = c.lim[cls].m;
+            if (c.id == "nl" && !night && m.HasValue && m.Value > 100) return 100;
+            return m;
+        }
+
+        // severities for the Netherlands: S = dangerous (the examiner may stop the test), M / m = noted mistakes
+        static readonly Dictionary<string, string> sevNL = new Dictionary<string, string>
+        {
+            { "SPEED", "m" }, { "SPEED_HIGH", "S" }, { "TOO_SLOW", "m" }, { "RED_LIGHT", "S" }, { "AMBER", "m" }, { "STOP", "S" },
+            { "YIELD", "S" }, { "PED", "S" }, { "NO_IND", "m" }, { "WRONG_IND", "m" }, { "LANE_NO_IND", "m" }, { "LEFT_LANE", "m" },
+            { "ONCOMING", "S" }, { "WRONG_WAY", "S" }, { "KEEP_RIGHT", "m" }, { "OVERTAKE_RIGHT", "M" }, { "DISTANCE", "m" },
+            { "SEATBELT", "m" }, { "CURB", "m" }, { "OFFROAD", "M" }, { "COLLISION", "S" }, { "HIT_PED", "S" }, { "CRASH_OBJ", "S" },
+            { "REVERSE_MW", "S" },
+        };
 
         public static Color Hex(int rgb)
         {
@@ -112,6 +146,30 @@ namespace LicenceRun
             { "berlin",    new[] { "Berlin",   "Berlin",   "Berlin",   "Берлин" } },
             { "paris",     new[] { "Paris",    "Paris",    "Paris",    "Париж" } },
             { "sofia",     new[] { "Sofia",    "Sofia",    "Sofia",    "София" } },
+            { "nl",        new[] { "Netherlands", "Niederlande", "Pays-Bas", "Нидерландия" } },
+            { "tag",       new[] {
+                "A night-time driving exam in your browser. Drive a car, motorcycle, truck or bus through town, along country roads and onto the motorway — the examiner marks every move by the real rules of Germany, France, Bulgaria or the Netherlands.",
+                "Eine nächtliche Fahrprüfung im Browser. Fahre Pkw, Motorrad, Lkw oder Bus durch die Stadt, über Landstraßen und auf die Autobahn — der Prüfer bewertet jeden Handgriff nach den echten Regeln von Deutschland, Frankreich, Bulgarien oder den Niederlanden.",
+                "Un examen de conduite de nuit dans votre navigateur. Conduisez une voiture, une moto, un poids lourd ou un autocar en ville, sur route et sur autoroute — l’inspecteur note chaque geste selon les vraies règles de l’Allemagne, de la France, de la Bulgarie ou des Pays-Bas.",
+                "Нощен шофьорски изпит в браузъра. Карайте кола, мотоциклет, камион или автобус през града, по извънградски пътища и по магистралата — изпитващият оценява всяко действие по реалните правила на Германия, Франция, България или Нидерландия." } },
+            { "scoreNL",   new[] {
+                "Dutch practical test (CBR, simplified): there are no fault points. The examiner judges the whole drive — whether you drive safely and independently — and may stop the test for dangerous driving such as a red light, ignoring right of way or endangering others. In this game a dangerous fault ends the test; other mistakes are noted, and the same mistake a third time fails you (a game rule: the CBR sets no fixed number).",
+                "Niederländische Praxisprüfung (CBR, vereinfacht): Es gibt keine Fehlerpunkte. Der Prüfer beurteilt die ganze Fahrt — ob du sicher und selbstständig fährst — und kann die Prüfung bei gefährlichem Fahren abbrechen, etwa bei Rotlicht, missachteter Vorfahrt oder Gefährdung. Im Spiel beendet ein gefährlicher Fehler die Prüfung; andere Fehler werden notiert, und derselbe Fehler zum dritten Mal bedeutet Nichtbestehen (Spielregel: das CBR nennt keine feste Zahl).",
+                "Examen pratique néerlandais (CBR, simplifié) : pas de points de faute. L’examinateur juge l’ensemble de la conduite — sûre et autonome ou non — et peut arrêter l’examen en cas de conduite dangereuse : feu rouge, refus de priorité, mise en danger. Dans le jeu, une faute dangereuse arrête l’examen ; les autres erreurs sont notées, et la même erreur une troisième fois entraîne l’échec (règle du jeu : le CBR ne fixe aucun nombre).",
+                "Нидерландски практически изпит (CBR, опростено): няма наказателни точки. Изпитващият оценява цялото каране — дали карате безопасно и самостоятелно — и може да прекрати изпита при опасно каране: червен светофар, непропускане, създаване на опасност. В играта опасна грешка прекратява изпита; другите грешки се отбелязват, а една и съща грешка за трети път означава неиздържан изпит (правило на играта: CBR не определя точен брой)." } },
+            { "nlNote",    new[] {
+                "Netherlands: 130 km/h is the legal motorway limit, but most motorways have 100 km/h from 06:00 to 19:00. Here the motorway limit is 100 by day and 130 at night.",
+                "Niederlande: Gesetzlich gelten 130 km/h auf Autobahnen, auf den meisten aber 100 km/h von 6 bis 19 Uhr. Im Spiel: 100 am Tag, 130 in der Nacht.",
+                "Pays-Bas : la limite légale sur autoroute est de 130 km/h, mais la plupart des autoroutes sont limitées à 100 km/h de 6 h à 19 h. Ici : 100 le jour, 130 la nuit.",
+                "Нидерландия: законовото ограничение по магистралите е 130 км/ч, но на повечето от 06:00 до 19:00 важи 100 км/ч. В играта: 100 през деня, 130 през нощта." } },
+            { "nlHeavy",   new[] {
+                "Netherlands: lorries and buses 80 km/h outside built-up areas and on motorways (buses approved as T100: 100).",
+                "Niederlande: Lkw und Busse außerorts und auf Autobahnen 80 km/h (als T100 zugelassene Busse: 100).",
+                "Pays-Bas : poids lourds et autocars 80 km/h hors agglomération et sur autoroute (autocars homologués T100 : 100).",
+                "Нидерландия: камиони и автобуси 80 км/ч извън населено място и по магистрала (автобуси с одобрение T100: 100)." } },
+            { "nlNotes",   new[] { "Mistakes noted", "Notierte Fehler", "Erreurs notées", "Отбелязани грешки" } },
+            { "nlRepeat",  new[] { "same mistake", "gleicher Fehler", "même erreur", "еднаква грешка" } },
+            { "rRepeat",   new[] { "The same mistake kept recurring.", "Derselbe Fehler kam immer wieder.", "La même erreur s’est répétée.", "Една и съща грешка се повтаряше." } },
         };
 
         public static string Text(string lang, string key)
@@ -138,6 +196,7 @@ namespace LicenceRun
         public static string Sev(string code, int countryIndex)
         {
             object o;
+            if (countryIndex == 3) { string s; return sevNL.TryGetValue(code, out s) ? s : null; }
             if (!SEVd.TryGetValue(code, out o)) return null;
             return MiniJson.Arr(o)[countryIndex] as string;
         }
@@ -157,6 +216,7 @@ namespace LicenceRun
 
         public static string Score(string cc, string lang)
         {
+            if (cc == "nl") return Text(lang, "scoreNL");
             var d = MiniJson.Obj(SCOREd[cc]);
             object o;
             return d.TryGetValue(lang, out o) ? (string)o : (string)d["en"];

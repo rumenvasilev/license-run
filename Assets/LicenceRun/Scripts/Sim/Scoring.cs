@@ -26,6 +26,7 @@ namespace LicenceRun
         {
             if (cc == "de") return new ScoreDE();
             if (cc == "fr") return new ScoreFR();
+            if (cc == "nl") return new ScoreNL();
             return new ScoreBG();
         }
     }
@@ -83,6 +84,31 @@ namespace LicenceRun
         {
             int tt = Total();
             return new ScoreHud { label = S.t("frScore"), big = tt.ToString(), of = " / 31", frac = tt / 31f, bar = tt < 23 ? Red : Grn };
+        }
+    }
+
+    /// <summary>The Netherlands (CBR): no points; the examiner judges the whole drive and may stop the test for
+    /// dangerous driving. Game rule: a dangerous fault ends the test, the same mistake a third time fails it.</summary>
+    public class ScoreNL : ScoreModel
+    {
+        public int notes, worst;
+        readonly Dictionary<string, int> cnt = new Dictionary<string, int>();
+
+        public override void Add(string c, string s, float simT)
+        {
+            if (s == null || s == "i") return;
+            if (s == "S") { failed = true; reason = "S:" + c; return; }
+            notes++;
+            int n; cnt.TryGetValue(c, out n); cnt[c] = n + 1;
+            worst = Mathf.Max(worst, n + 1);
+            if (cnt[c] >= 3 && !failed) { failed = true; reason = "repeat"; }
+        }
+
+        public override bool Pass() { return !failed; }
+
+        public override ScoreHud Hud()
+        {
+            return new ScoreHud { label = S.t("nlNotes"), big = notes.ToString(), of = "", frac = Mathf.Min(1, worst / 3f), bar = worst >= 2 ? Red : Amb, extra = worst + "/3 " + S.t("nlRepeat") };
         }
     }
 

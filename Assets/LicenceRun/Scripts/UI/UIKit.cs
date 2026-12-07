@@ -217,6 +217,7 @@ namespace LicenceRun
             bool horiz;
             if (cc == "de") { c = new[] { GameData.Hex(0x111111), GameData.Hex(0xdd0000), GameData.Hex(0xffce00) }; horiz = true; }
             else if (cc == "fr") { c = new[] { GameData.Hex(0x0055a4), Color.white, GameData.Hex(0xef4135) }; horiz = false; }
+            else if (cc == "nl") { c = new[] { GameData.Hex(0xae1c28), Color.white, GameData.Hex(0x21468b) }; horiz = true; }
             else { c = new[] { Color.white, GameData.Hex(0x00966e), GameData.Hex(0xd62612) }; horiz = true; }
             for (int i = 0; i < 3; i++)
             {
