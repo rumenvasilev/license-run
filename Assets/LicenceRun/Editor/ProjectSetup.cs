@@ -196,6 +196,9 @@ namespace LicenceRun.EditorTools
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
             PlayerSettings.WebGL.decompressionFallback = false;
             PlayerSettings.WebGL.dataCaching = true;
+            // no "Made with Unity" splash before the game (optional for every licence tier since Unity 6)
+            PlayerSettings.SplashScreen.show = false;
+            PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.runInBackground = false;
             // The game reads input through UnityEngine.Input (no Input System package).
             var ps = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset").FirstOrDefault();
