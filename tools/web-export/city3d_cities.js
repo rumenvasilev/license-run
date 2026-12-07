@@ -55,7 +55,7 @@
   const near = (obst, x, z, r) => obst.some(p => (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z) < r * r);
   // street furniture slots along a row: every ~step metres at distance d, clear of trees/lamps and corners
   function slots(ctx, row, step, d, obst, clear) {
-    const out = [], end = row.L / 2 - (row.xRow ? 10 : 3);
+    const out = [], end = row.L / 2 - 3;
     for (let u = -end + ctx.rnd() * step; u < end; u += step * (.7 + ctx.rnd() * .6)) {
       const x = row.x + row.ux * u + row.nx * d, z = row.z + row.uz * u + row.nz * d;
       if (near(obst, x, z, clear || 1.6)) continue;
@@ -287,7 +287,7 @@
             else {
               const res = walkup(row, lot, D, []);
               // corner lots: windows on the cross street too
-              if (lot.first || lot.last) { const s = lot.first ? -1 : 1; onSide(ctx, row, lot, s, D); const sp2 = Object.assign({}, res.sp, { ground: res.sp.ground === shopGround ? shopGround : null }); if (!sp2.ground) sp2.floors = [{ h: res.sp.floors[0].h, win: [-.55, .55, .9, 2.65], dress: { sill: 1 } }].concat(res.sp.floors.slice(1)); classic(ctx, D - .6, 0, sp2, true); onLot(ctx, row, lot); }
+              if ((lot.first && row.expFirst) || (lot.last && row.expLast)) { const s = lot.first ? -1 : 1; onSide(ctx, row, lot, s, D); const sp2 = Object.assign({}, res.sp, { ground: res.sp.ground === shopGround ? shopGround : null }); if (!sp2.ground) sp2.floors = [{ h: res.sp.floors[0].h, win: [-.55, .55, .9, 2.65], dress: { sill: 1 } }].concat(res.sp.floors.slice(1)); classic(ctx, D - .6, 0, sp2, true); onLot(ctx, row, lot); }
             }
           }
         }
@@ -388,13 +388,13 @@
         const D = 14, L = lots(row, i => 16 + ctx.rnd() * 9);
         for (const lot of L) {
           onLot(ctx, row, lot);
-          const sides = []; if (row.xRow && lot.first) sides.push(-1); if (row.xRow && lot.last) sides.push(1);
+          const sides = []; if (row.expFirst && lot.first) sides.push(-1); if (row.expLast && lot.last) sides.push(1);
           if (!row.central && lot.w > 20 && ctx.rnd() < .12) panelBlock(ctx, row, lot, D, 'berlin');
           else if (ctx.rnd() < .2 && !sides.length) fifties(row, lot, D);
           else altbau(row, lot, D, sides);
         }
         // granite slab strip down the middle of the sidewalk ("Berliner Gehweg")
-        ctx.face(row.x, row.z, row.th); ctx.box('granite', -row.L / 2 + (row.xRow ? 9 : 1), row.L / 2 - (row.xRow ? 9 : 1), .14, .156, 1.6, 3.4);
+        ctx.face(row.x, row.z, row.th); ctx.box('granite', -row.L / 2 + .5, row.L / 2 - .5, .14, .156, 1.6, 3.4);
         for (const s of slots(ctx, row, 34, 4.4, obst)) { const k = ctx.rnd(); if (k < .3) putF(ctx, F.litfass(), s.x, s.z, row.th); else if (k < .75) { const bx = s.x, bz = s.z; for (let i = -1; i <= 1; i++) putF(ctx, F.bikeRack(), bx + row.ux * i * .9, bz + row.uz * i * .9, row.th + PI / 2); } else putF(ctx, F.uSign(), s.x, s.z, row.th); }
         for (const s of slots(ctx, row, 9, 4.8, obst, 1.0)) if (ctx.rnd() < .5) putF(ctx, F.bollard('anthracite'), s.x, s.z, 0);
       }
@@ -463,7 +463,7 @@
         const D = 14, L = lots(row, i => 13 + ctx.rnd() * 10);
         for (const lot of L) {
           onLot(ctx, row, lot);
-          const sides = []; if (row.xRow && lot.first) sides.push(-1); if (row.xRow && lot.last) sides.push(1);
+          const sides = []; if (row.expFirst && lot.first) sides.push(-1); if (row.expLast && lot.last) sides.push(1);
           if (!sides.length && lot.w < 17 && ctx.rnd() < .25) faubourg(row, lot, D); else haussmann(row, lot, D, sides);
         }
         // potelets along the kerb, the odd Morris column, a Métro sign
@@ -489,7 +489,7 @@
       kioskA: { c: 0xd7d3c8, r: .5 }, kioskB: { c: 0x2b5e9c, r: .5 }, binGreen: { c: 0x2d5a2e, r: .6 }, concretePole: { c: 0x9c9a94, r: .8 }, wire: { c: 0x151515, r: .6 },
       pave: { t: 'pave_sofia', c: 0xa8a6a0, r: .9 }, yellowBrick: { t: 'yellow_brick', tile: 2, r: .35, m: .05 },
     },
-    plan(ctx, rows, obst) {
+    plan(ctx, rows, obst, extra) {
       const F = furniture(ctx), walls = ['ochre', 'yellow', 'pink', 'grey', 'cream', 'dirty'];
       const shopV = { frame: 'alu', sign: ['signA', 'signB', 'signC', 'signD', 'signE'], awning: ['awnRed', 'awnBlue', 'awnYellow'], awnChance: .35, pier: 'base', back: 'base', unitW: 5.5 };
       const centre = (row, lot, D, sides) => {
@@ -513,23 +513,26 @@
           for (const lot of L) { onLot(ctx, row, lot); panelBlock(ctx, row, lot, D, 'sofia'); }
         } else {
           const L = lots(row, i => 12 + ctx.rnd() * 9);
-          for (const lot of L) { onLot(ctx, row, lot); const sides = []; if (row.xRow && lot.first) sides.push(-1); if (row.xRow && lot.last) sides.push(1); centre(row, lot, D, sides); }
+          for (const lot of L) { onLot(ctx, row, lot); const sides = []; if (row.expFirst && lot.first) sides.push(-1); if (row.expLast && lot.last) sides.push(1); centre(row, lot, D, sides); }
         }
         for (const s of slots(ctx, row, 40, 4.0, obst, 2.2)) { const k = ctx.rnd(); if (k < .45) putF(ctx, F.kiosk(ctx.pick(['kioskA', 'kioskB'])), s.x, s.z, row.th); else putF(ctx, F.container(), s.x, s.z, row.th); }
       }
-      // the yellow-paved boulevards through the centre, with trolleybus wires
-      for (const [x0, z0, x1, z1] of [[200, 0, 200, 400], [0, 200, 400, 200]]) {
-        const along = x0 === x1, len = along ? z1 - z0 : x1 - x0, half = 3.5;
-        if (along) ctx.wbox('yellowBrick', x0 - half, x0 + half, .0, .02, z0, z1); else ctx.wbox('yellowBrick', x0, x1, .0, .02, z0 - half, z0 + half);
-        for (let s = 15; s < len; s += 32) {
-          for (const side of [-1, 1]) {
-            const px = along ? x0 + side * 4.3 : x0 + s, pz = along ? z0 + s : z0 + side * 4.3;
-            if (near(obst, px, pz, 1.2)) continue;
-            putF(ctx, F.pole('concretePole', 7.6), px, pz, 0);
-          }
-          if (along) ctx.wbox('wire', x0 - 4.3, x0 + 4.3, 7.0, 7.03, z0 + s - .015, z0 + s + .015); else ctx.wbox('wire', x0 + s - .015, x0 + s + .015, 7.0, 7.03, z0 - 4.3, z0 + 4.3);
+      // the yellow-paved boulevards through the centre, with trolleybus wires (polylines from the street network)
+      for (const bv of (extra.boulevards || [])) {
+        const P = bv.pts, half = bv.half;
+        for (let i = 0; i < P.length - 1; i++) {
+          const a = P[i], b = P[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); if (l < .01) continue;
+          const yaw = Math.atan2(dx, dz), mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+          ctx.putW(ctx.cube('yellowBrick'), mx, .028, mz, yaw, 2 * half - .2, .02, l + .3);
+          for (const lat of [-2.05, -1.45, 1.45, 2.05]) ctx.putW(ctx.cube('wire'), mx + dz / l * -lat, 6.6, mz + dx / l * lat, yaw, .016, .02, l + .05);
         }
-        for (const lat of [-2.05, -1.45, 1.45, 2.05]) { if (along) ctx.wbox('wire', x0 + lat - .008, x0 + lat + .008, 6.6, 6.62, z0, z1); else ctx.wbox('wire', x0, x1, 6.6, 6.62, z0 + lat - .008, z0 + lat + .008); }
+        let acc = 0;
+        for (let i = 0; i < P.length - 1; i++) {
+          const a = P[i], b = P[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz); acc += l; if (acc < 32 || l < .01) continue; acc = 0;
+          const rx = -dz / l, rz = dx / l;
+          for (const sd of [-1, 1]) { const px = a[0] + rx * sd * (half + .8), pz = a[1] + rz * sd * (half + .8); if (!near(obst, px, pz, 1.2)) putF(ctx, F.pole('concretePole', 7.6), px, pz, 0); }
+          ctx.putW(ctx.cube('wire'), a[0], 7.0, a[1], Math.atan2(rx, rz), .03, .03, 2 * (half + .8));
+        }
       }
     },
   };
@@ -582,10 +585,11 @@
 
   LR3D.CITIES = { ny: NY, berlin: BERLIN, paris: PARIS, sofia: SOFIA };
   // build one city: returns a THREE.Group (InstancedMeshes) plus a 'LR_paving' quad carrying the sidewalk material
-  LR3D.buildCity = function (key, B, brickTex, obstacles) {
+  // rows: building-front runs from the town blocks (LRWORLD.townRows); extra: {boulevards}
+  LR3D.buildCity = function (key, rows, brickTex, obstacles, extra) {
     const C = LR3D.CITIES[key], ctx = LR3D.context(key, C.mats, brickTex, 1000 + key.length * 77);
-    const rows = rowsFrom(B), obst = (obstacles || []).slice();
-    C.plan(ctx, rows, obst);
+    const obst = (obstacles || []).slice();
+    C.plan(ctx, rows, obst, extra || {});
     const g = ctx.finish();
     const pv = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), ctx.mat('pave')); pv.name = 'LR_paving'; pv.position.set(0, -50, 0); g.add(pv);
     return g;

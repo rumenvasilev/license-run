@@ -35,13 +35,14 @@ namespace LicenceRun
             foreach (var pz in plan)
             {
                 string zone = pz.Key, type = pz.Value;
-                var pool = Road.edges.FindAll(e => zone == "town" ? (e.zone == "u" || e.zone == "z30") : e.zone == zone);
+                var pool = Road.edges.FindAll(e => e.len > 40 && (zone == "town" ? e.kind == "town" : zone == "m" ? e.kind == "mw" : (e.kind == "country" || e.kind == "over")));
+                if (pool.Count == 0) continue;
                 for (int tries = 0; tries < 30; tries++)
                 {
                     var e = U.Pick(pool);
-                    int dir = Random.value < .5f ? 1 : -1;
+                    int dir = e.oneway || Random.value < .5f ? 1 : -1;
                     int lane = e.lanes > 1 ? (Random.value < .35f ? 1 : 0) : 0;
-                    float s = U.Rnd(e.a.H + 8, e.len - e.b.H - 8);
+                    float s = U.Rnd(10, e.len - 10);
                     var from = dir > 0 ? e.a : e.b; var to = dir > 0 ? e.b : e.a;
                     bool clash = false;
                     foreach (var o in AI) if (o.e == e && o.from == from && Mathf.Abs(o.s - s) < 18) { clash = true; break; }
@@ -53,7 +54,8 @@ namespace LicenceRun
                     var a = new AICar
                     {
                         type = type, cls = cls, view = view, len = sz.x, wid = sz.y, e = e, from = from, to = to, s = s, lane = lane,
-                        lat = Road.LaneLat(e, lane), vf = U.Rnd(.86f, 1.02f), fast = lane == 1, patience = U.Rnd(3, 6), headNode = to
+                        lat = Road.LaneLat(e, lane), vf = U.Rnd(.86f, 1.02f), fast = lane == 1, patience = U.Rnd(3, 6), headNode = to,
+                        inArm = Road.ArmOfEdge(to, e)
                     };
                     var lim = Road.LimitFor(e, cls);
                     a.v = Mathf.Min(10, (lim.HasValue ? lim.Value : 100) / 3.6f * .7f);
@@ -63,33 +65,73 @@ namespace LicenceRun
             }
         }
 
+        /// <summary>Point, height and travel direction at distance s along the edge from node 'from'.</summary>
+        static void Along(Edge e, Node from, float s, out float x, out float z, out float y, out float dx, out float dz)
+        {
+            float tx, tz;
+            bool fwd = from == e.a;
+            e.At(fwd ? s : e.len - s, out x, out z, out y, out tx, out tz);
+            dx = fwd ? tx : -tx; dz = fwd ? tz : -tz;
+        }
+
         void AiPos(AICar a)
         {
             if (a.edgeMode)
             {
-                float dx = (a.to.x - a.from.x) / a.e.len, dz = (a.to.z - a.from.z) / a.e.len;
+                float x, z, y, dx, dz;
+                Along(a.e, a.from, a.s, out x, out z, out y, out dx, out dz);
                 a.fx = dx; a.fz = dz;
-                a.x = a.from.x + dx * a.s - dz * a.lat;
-                a.z = a.from.z + dz * a.s + dx * a.lat;
+                a.x = x - dz * a.lat;
+                a.z = z + dx * a.lat;
+                a.y = y;
+                float y2, x2, z2, d2x, d2z;
+                Along(a.e, a.from, Mathf.Min(a.e.len, a.s + 4), out x2, out z2, out y2, out d2x, out d2z);
+                float yb, xb, zb, dbx, dbz;
+                Along(a.e, a.from, Mathf.Max(0, a.s - 4), out xb, out zb, out yb, out dbx, out dbz);
+                a.pitch = Mathf.Atan2(y2 - yb, Mathf.Max(1f, U.Hypot(x2 - xb, z2 - zb)));
             }
             else
             {
                 var p = Road.BezAt(a.B, a.u);
-                a.x = p.x; a.z = p.z; a.fx = p.dx; a.fz = p.dz;
+                a.x = p.x; a.z = p.z; a.fx = p.dx; a.fz = p.dz; a.y = p.y;
+                a.pitch = Mathf.Atan2(a.B.p2.y - a.B.p0.y, Mathf.Max(1f, a.B.len));
             }
+        }
+
+        /// <summary>Sharpest heading change on the next 'look' metres (radians), for slowing into curves.</summary>
+        static float CurveAhead(AICar a, float look)
+        {
+            float x, z, y, d0x, d0z, d1x, d1z;
+            Along(a.e, a.from, a.s, out x, out z, out y, out d0x, out d0z);
+            float best = 0;
+            for (float k = 10; k <= look; k += 10)
+            {
+                if (a.s + k > a.e.len) break;
+                Along(a.e, a.from, a.s + k, out x, out z, out y, out d1x, out d1z);
+                float c = Mathf.Acos(U.Clamp(d0x * d1x + d0z * d1z, -1, 1)) / k;
+                if (c > best) best = c;
+            }
+            return best; // curvature, 1/m
         }
 
         void ChooseNext(AICar a)
         {
             var n = a.to;
-            int inA = Road.ArmOf(n, a.from);
+            int inA = Road.ArmOfEdge(n, a.e);
             var opts = new List<int>();
-            for (int d = 0; d < 4; d++) if (n.arms[d] != null && d != inA) opts.Add(d);
-            int dd = opts.Count > 0 ? U.Pick(opts) : inA;
-            if (n.junction && opts.Contains((inA + 2) % 4) && Random.value < .45f) dd = (inA + 2) % 4;
+            for (int d = 0; d < n.deg; d++) if (d != inA && n.arms[d].CanLeave(n)) opts.Add(d);
+            int dd;
+            if (opts.Count == 0) dd = inA; // dead end: turn round
+            else
+            {
+                dd = U.Pick(opts);
+                int st = Road.StraightOut(n, inA);
+                float keep = n.junction ? .45f : n.kind == "diverge" ? .75f : 0f;
+                if (st >= 0 && Random.value < keep) dd = st;
+            }
             a.inArm = inA;
             a.outArm = dd;
-            a.next = n.arms[dd];
+            a.next = dd >= 0 ? n.arms[dd] : null;
         }
 
         static float Idm(float v, float v0, float gap, float dv, float acc, float s0)
@@ -108,6 +150,7 @@ namespace LicenceRun
             {
                 if (o == a) continue;
                 if (same && o.fx * a.fx + o.fz * a.fz < .7f) continue;
+                if (Mathf.Abs(o.y - a.y) > 3) continue; // on a bridge above or a road below
                 float rx = o.x - a.x, rz = o.z - a.z, al = rx * a.fx + rz * a.fz;
                 if (al <= 0 || al > range) continue;
                 float la = Mathf.Abs(-rx * a.fz + rz * a.fx);
@@ -124,10 +167,10 @@ namespace LicenceRun
                 if (o == a) continue;
                 if (o.inNode == n)
                 {
-                    if (o.inArm != a.inArm && Road.Conflict(n, a.inArm, a.outArm, o.inArm, o.outArm >= 0 ? o.outArm : (o.inArm + 2) % 4)) return true;
+                    if (o.inArm != a.inArm && Road.Conflict(n, a.inArm, a.outArm, o.inArm, o.outArm)) return true;
                     continue;
                 }
-                if (o.headNode == n && o.inArm >= 0 && o.distLine < 38)
+                if (o.headNode == n && o.inArm >= 0 && o.distLine < 38 && Mathf.Abs(o.y - a.y) < 4)
                 {
                     if (Road.MustYield(n, a.inArm, a.outArm, o.inArm, o.outArm))
                     {
@@ -156,6 +199,13 @@ namespace LicenceRun
         bool LineStop(AICar a, float dist, float dt)
         {
             var n = a.to;
+            if (a.inArm < 0) return false;
+            if (n.kind == "merge")
+            {
+                // from the slip road: give way to traffic on the carriageway
+                if (a.e.kind != "ramp" || dist > 30) return false;
+                return BlockedAt(a, n);
+            }
             if (!n.junction) return false;
             string c = n.ctl[a.inArm];
             if (dist < 12 && ExitBlocked(a)) return true;
@@ -196,22 +246,27 @@ namespace LicenceRun
                 if (a.next == null) ChooseNext(a);
                 var lm = Road.LimitFor(e, a.cls);
                 float lim = (lm.HasValue ? lm.Value : (a.fast ? 150 : 125)) / 3.6f * a.vf * (a.fast && e.zone == "m" ? 1.12f : 1f);
-                float front = a.s + a.len / 2, endS = e.len - a.to.H;
+                float front = a.s + a.len / 2, endS = e.len;
                 a.distLine = endS - .4f - front;
                 a.headNode = a.to;
                 a.inNode = null;
                 float gap, lv;
                 LeaderGap(a, 70, false, out gap, out lv);
                 float s0 = 2.2f;
-                string nT = a.to.junction ? Road.TurnOf(a.inArm, a.outArm) : "S";
+                string nT = a.to.junction ? Road.TurnOf(a.to, a.inArm, a.outArm) : "S";
                 float v0 = lim;
                 if (a.distLine < 45 && a.to.junction && nT != "S")
                     v0 = Mathf.Min(v0, Mathf.Max(nT == "R" ? 5 : 7, Mathf.Sqrt(2 * 2.2f * Mathf.Max(a.distLine, 0) + (nT == "R" ? 25 : 49))));
-                if (!a.to.junction && a.distLine < 70)
+                if (!a.to.junction && a.distLine < 70 && a.inArm >= 0 && a.outArm >= 0)
                 {
-                    bool perp = a.next != null && Mathf.Abs(a.next.ux * e.ux + a.next.uz * e.uz) < .5f;
-                    if (perp) v0 = Mathf.Min(v0, Mathf.Sqrt(2 * 2.5f * Mathf.Max(a.distLine, 0) + (a.to.town ? 49 : 225)));
+                    bool sharp = Mathf.Abs(Road.TurnAngle(a.to, a.inArm, a.outArm)) > 1f;
+                    if (sharp) v0 = Mathf.Min(v0, Mathf.Sqrt(2 * 2.5f * Mathf.Max(a.distLine, 0) + (a.to.town ? 49 : 225)));
                 }
+                // bends along the road: lateral acceleration at most ~2.5 m/s²
+                float curv = CurveAhead(a, 50);
+                if (curv > .002f) v0 = Mathf.Min(v0, Mathf.Max(6f, Mathf.Sqrt(2.5f / curv)));
+                // grades: heavy vehicles slow down uphill
+                if ((a.cls == "C" || a.cls == "D") && a.pitch > .03f) v0 *= Mathf.Max(.6f, 1 - (a.pitch - .03f) * 6);
                 if (a.distLine < 55 && LineStop(a, a.distLine, dt))
                 {
                     if (a.distLine < gap) { gap = a.distLine; lv = 0; s0 = .3f; }
@@ -224,10 +279,12 @@ namespace LicenceRun
                         if (d < gap) { gap = Mathf.Max(d, 0); lv = 0; s0 = .3f; }
                     }
                 }
-                if (e.zone == "m")
+                if (e.kind == "mw" && e.lanes > 1)
                 {
                     float remain = e.len - a.s;
-                    int want = (a.fast && !(a.to == Road.M1 || a.to == Road.M2)) || (a.fast && remain > 160) ? 1 : 0;
+                    bool exiting = a.next != null && a.next.kind == "ramp";
+                    bool ends = a.to.kind == "end" || a.to.junction;
+                    int want = a.fast && !(exiting && remain < 700) && !(ends && remain < 300) ? 1 : 0;
                     if (want != a.lane) { a.lane = want; a.blink = want == 1 ? "L" : "R"; a.blinkT = 3; }
                 }
                 float tl = Road.LaneLat(e, a.lane);
@@ -239,14 +296,22 @@ namespace LicenceRun
                 a.s += a.v * dt;
                 if (a.distLine < 40 && a.to.junction)
                 {
-                    string tt = Road.TurnOf(a.inArm, a.outArm);
+                    string tt = Road.TurnOf(a.to, a.inArm, a.outArm);
                     a.blink = tt == "L" ? "L" : tt == "R" ? "R" : a.blink;
                 }
-                if (a.s >= e.len - a.to.H)
+                else if (a.distLine < 120 && a.next != null && a.to.kind == "diverge" && a.next.kind == "ramp") a.blink = "R";
+                else if (a.distLine < 80 && a.to.kind == "merge" && e.kind == "ramp") a.blink = "L";
+                if (a.s >= e.len && a.next == null) ChooseNext(a);
+                if (a.s >= e.len && a.next == null) { a.s = e.len; a.v = 0; } // nowhere to go
+                else if (a.s >= e.len)
                 {
                     var n = a.to;
                     int laneIn = Road.LaneAt(e, a.lat);
-                    a.B = Road.MakeBez(n, a.inArm < 0 ? Road.ArmOf(n, a.from) : a.inArm, a.outArm, Mathf.Max(0, laneIn), 0);
+                    if (a.inArm < 0) a.inArm = Road.ArmOfEdge(n, e);
+                    if (a.outArm < 0 || a.next == null) ChooseNext(a);
+                    // through a merge / diverge the lane is kept; elsewhere traffic leaves in the right lane
+                    a.laneOut = !n.junction && a.next != null && a.next.lanes > laneIn ? laneIn : 0;
+                    a.B = Road.MakeBez(n, a.inArm, a.outArm, Mathf.Max(0, laneIn), a.laneOut);
                     a.edgeMode = false;
                     a.u = 0;
                     a.inNode = n;
@@ -261,10 +326,12 @@ namespace LicenceRun
                 a.nw = a.v < .2f ? a.nw + dt : 0;
                 float gap, lv;
                 LeaderGap(a, 30, a.nw > 1.5f, out gap, out lv);
-                string tt = Road.TurnOf(a.inArm, a.outArm);
-                var lm = Road.LimitFor(e, a.cls);
-                float v0 = !n.junction ? (n.town ? 7 : n.perp ? 15 : (lm.HasValue ? lm.Value : 125) / 3.6f)
-                    : tt == "R" ? 5.5f : tt == "L" ? 7.5f : (lm.HasValue ? lm.Value : 110) / 3.6f;
+                string tt = Road.TurnOf(n, a.inArm, a.outArm);
+                var lm = Road.LimitFor(a.next ?? e, a.cls);
+                float vl = (lm.HasValue ? lm.Value : 125) / 3.6f;
+                float turn = Mathf.Abs(Road.TurnAngle(n, a.inArm, a.outArm));
+                float v0 = !n.junction ? (turn > 1f ? (n.town ? 7 : 15) : vl)
+                    : tt == "R" ? 5.5f : tt == "L" ? 7.5f : Mathf.Min(vl, 110 / 3.6f);
                 float acc = Idm(a.v, v0, gap, a.v - lv, 2, 1.5f);
                 a.v = Mathf.Max(0, a.v + acc * dt);
                 a.braking = acc < -1;
@@ -275,9 +342,9 @@ namespace LicenceRun
                     a.from = n;
                     a.to = Road.Other(ne, n);
                     a.e = ne;
-                    a.s = n.H;
-                    a.lane = 0;
-                    a.lat = Road.LaneLat(ne, 0);
+                    a.s = 0;
+                    a.lane = Mathf.Min(a.laneOut, Mathf.Max(0, ne.lanes - 1));
+                    a.lat = Road.LaneLat(ne, a.lane);
                     a.edgeMode = true;
                     a.next = null;
                     a.inNode = null;
@@ -285,7 +352,7 @@ namespace LicenceRun
                     a.outArm = -1;
                     a.blink = null;
                     a.blinkT = 0;
-                    if (ne.zone == "m") a.fast = Random.value < .35f;
+                    if (ne.kind == "mw" && !(e.kind == "mw")) a.fast = Random.value < .35f;
                     ChooseNext(a);
                 }
             }
@@ -294,7 +361,7 @@ namespace LicenceRun
             bool on = Mathf.FloorToInt(simT * 2.5f) % 2 == 0;
             if (a.view != null)
             {
-                a.view.SetPose(a.x, a.z, Mathf.Atan2(a.fx, a.fz), 0);
+                a.view.SetPose(a.x, a.y, a.z, Mathf.Atan2(a.fx, a.fz), 0, a.pitch);
                 a.view.SetBrake(a.braking || a.v < .2f);
                 a.view.SetIndicators(a.blink == "L" && on, a.blink == "R" && on);
             }
@@ -315,8 +382,9 @@ namespace LicenceRun
         {
             foreach (var o in Vehicles())
             {
-                float px = o.x - c.e.a.x, pz = o.z - c.e.a.z, al = px * c.e.ux + pz * c.e.uz, pp = Mathf.Abs(-px * c.e.uz + pz * c.e.ux);
-                if (pp < c.e.half + 1 && Mathf.Abs(al - c.s) < o.len / 2 + margin) return true;
+                // along the road = across the crossing's own direction (rx, rz)
+                float px = o.x - c.x, pz = o.z - c.z, al = px * c.rz - pz * c.rx, pp = Mathf.Abs(px * c.rx + pz * c.rz);
+                if (pp < c.e.half + 1 && Mathf.Abs(al) < o.len / 2 + margin && Mathf.Abs(o.y - c.y) < 3) return true;
             }
             return false;
         }
@@ -353,7 +421,7 @@ namespace LicenceRun
                     p.z = c.z + c.rz * p.lat;
                     p.hasPos = true;
                     float bob = p.st == "cross" ? Mathf.Abs(Mathf.Sin(p.t * 7)) * .05f : 0;
-                    p.pl.g.transform.position = U.W(p.x, bob, p.z);
+                    p.pl.g.transform.position = U.W(p.x, c.y + .15f + bob, p.z);
                     p.pl.g.transform.rotation = U.Yaw(Mathf.Atan2(c.rx * p.dir, c.rz * p.dir));
                     if (p.st == "cross" && p.lat * p.dir >= c.L)
                     {

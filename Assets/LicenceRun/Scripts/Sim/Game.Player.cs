@@ -30,7 +30,9 @@ namespace LicenceRun
         // ---------- setup ----------
         void PickStart()
         {
-            var pool = Road.edges.FindAll(e => e.a.town && e.b.town && !Road.LIGHTS.Contains(e.a.id) && !Road.LIGHTS.Contains(e.b.id));
+            var pool = new List<Edge>();
+            foreach (int id in Road.starts) pool.Add(Road.edges[id]);
+            if (pool.Count == 0) pool = Road.edges.FindAll(e => e.a.town && e.b.town && !e.oneway && e.len > 45);
             var ed = U.Pick(pool);
             if (Random.value < .5f) { P.startFrom = ed.a; P.startTo = ed.b; } else { P.startFrom = ed.b; P.startTo = ed.a; }
         }
@@ -44,14 +46,20 @@ namespace LicenceRun
             P.v = 0; P.steer = 0; P.belt = S.cls == "A"; P.ind = null; P.indH = null; P.e = null; P.dirS = 1;
             P.inNode = null; P.inArm = -1; P.outArm = -1; P.headNode = null; P.fromNode = null; P.prevAl = null; P.lane = 0; P.laneE = null;
             P.onLeft = 0; P.keepT = 0; P.slowT = 0; P.tailT = 0; P.harshT = 0; P.app = null; P.entry = null; P.overT.Clear(); P.stopT = 0; P.beltDone = false;
-            var from = P.startFrom ?? Road.G[3, 4]; var to = P.startTo ?? Road.G[3, 3];
+            if (P.startFrom == null) PickStart();
+            var from = P.startFrom; var to = P.startTo;
             var e = Road.EdgeBetween(from, to);
             P.startE = e;
-            float dx = (to.x - from.x) / e.len, dz = (to.z - from.z) / e.len, s = 30;
-            P.x = from.x + dx * s - dz * 1.75f;
-            P.z = from.z + dz * s + dx * 1.75f;
+            int dir = e.a == from ? 1 : -1;
+            float s = Mathf.Min(30, e.len * .4f), x, z, y, tx, tz;
+            e.At(dir > 0 ? s : e.len - s, out x, out z, out y, out tx, out tz);
+            float dx = tx * dir, dz = tz * dir;
+            P.x = x - dz * 1.75f;
+            P.z = z + dx * 1.75f;
+            P.y = y; P.pitch = 0;
             P.h = Mathf.Atan2(dx, dz);
             P.fx = dx; P.fz = dz;
+            P.justExited = false;
         }
 
         // ---------- faults ----------
@@ -107,7 +115,7 @@ namespace LicenceRun
                 if (u == dst) break;
                 foreach (var e in u.arms)
                 {
-                    if (e == null) continue;
+                    if (e == null || !e.CanLeave(u)) continue;
                     var w = Road.Other(e, u);
                     if (u == src && w == prev && src != dst) continue;
                     float nd = dist[u] + e.len, cur;
@@ -136,39 +144,51 @@ namespace LicenceRun
             }
         }
 
+        List<Node> Ids(List<int> ids, bool reverse)
+        {
+            var l = new List<Node>();
+            foreach (int id in ids) l.Add(Road.nodes[id]);
+            if (reverse) l.Reverse();
+            return l;
+        }
+
+        List<Node> PickRoute(string kind, bool canReverse)
+        {
+            List<List<int>> list;
+            if (!Road.routes.TryGetValue(kind, out list) || list.Count == 0) return new List<Node>();
+            return Ids(U.Pick(list), canReverse && Random.value < .5f);
+        }
+
         List<Node> RouteKeys(string kind)
         {
-            var G = Road.G; var town = Road.TownNodes();
+            var town = Road.TownJunctions();
             var keys = new List<Node>();
-            bool a = Random.value < .5f;
             switch (kind)
             {
                 case "town":
                     {
-                        var tw = town.FindAll(n => n.junction);
+                        var tw = new List<Node>(town);
                         U.Shuffle(tw);
                         var lights = new List<Node>(); foreach (int id in Road.LIGHTS) lights.Add(Road.nodes[id]);
-                        var stops = new List<Node>(); foreach (int id in Road.STOPS) stops.Add(Road.nodes[id]);
-                        keys.AddRange(tw.GetRange(0, 3));
-                        keys.Add(U.Pick(lights)); keys.Add(U.Pick(stops));
-                        keys.AddRange(tw.GetRange(3, 2));
+                        var stops = new List<Node>(); foreach (int id in Road.STOPS) if (Road.nodes[id].town) stops.Add(Road.nodes[id]);
+                        keys.AddRange(tw.GetRange(0, Mathf.Min(3, tw.Count)));
+                        if (lights.Count > 0) keys.Add(U.Pick(lights));
+                        if (stops.Count > 0) keys.Add(U.Pick(stops));
+                        if (tw.Count > 4) keys.AddRange(tw.GetRange(3, 2));
                         U.Shuffle(keys);
                         break;
                     }
                 case "country":
-                    if (a) keys.AddRange(new[] { G[0, 2], Road.W1, Road.W2, Road.N1, G[2, 0] });
-                    else keys.AddRange(new[] { G[2, 0], Road.N1, Road.W2, Road.W1, G[0, 2] });
+                    keys.AddRange(PickRoute("country", true));
                     keys.Add(U.Pick(town));
                     break;
                 case "mw":
-                    if (a) keys.AddRange(new[] { G[2, 0], Road.N1, Road.M1, Road.M2, Road.S1, G[2, 4] });
-                    else keys.AddRange(new[] { G[2, 4], Road.S1, Road.M2, Road.M1, Road.N1, G[2, 0] });
+                    keys.AddRange(PickRoute("mw", false));
                     keys.Add(U.Pick(town));
                     break;
                 default:
                     keys.Add(U.Pick(town));
-                    if (a) keys.AddRange(new[] { G[0, 2], Road.W1, Road.W2, Road.N1, Road.M1, Road.M2, Road.S1, G[2, 4] });
-                    else keys.AddRange(new[] { G[2, 4], Road.S1, Road.M2, Road.M1, Road.N1, Road.W2, Road.W1, G[0, 2] });
+                    keys.AddRange(PickRoute("full", false));
                     keys.Add(U.Pick(town)); keys.Add(U.Pick(town));
                     break;
             }
@@ -203,13 +223,16 @@ namespace LicenceRun
                 var inc = k == 0 ? (P.inNode ?? P.fromNode) : p[k - 1];
                 if (k == p.Count - 1) return new Instr { type = "dest", d = d };
                 var outN = p[k + 1];
-                if (n.junction && inc != null)
+                int ia = inc != null ? Road.ArmFrom(n, inc) : -1;
+                int oa = Road.ArmTo(n, outN);
+                if (ia >= 0 && oa >= 0)
                 {
-                    string tt = Road.TurnOf(Road.ArmOf(n, inc), Road.ArmOf(n, outN));
-                    return new Instr { type = tt, d = Mathf.Max(0, d - n.H) };
+                    if (n.junction) return new Instr { type = Road.TurnOf(n, ia, oa), d = Mathf.Max(0, d - n.H) };
+                    // leaving the motorway: keep right onto the exit
+                    if (n.kind == "diverge" && n.arms[oa].kind == "ramp") return new Instr { type = "R", d = Mathf.Max(0, d - n.H) };
                 }
-                var e = Road.EdgeBetween(n, outN);
-                d += e != null ? e.len : 0;
+                var e = oa >= 0 ? n.arms[oa] : null;
+                d += (e != null ? e.len : 0) + n.H + outN.H;
             }
             return new Instr { type = "follow", d = d };
         }
@@ -224,51 +247,69 @@ namespace LicenceRun
                 while (route.ki < route.keys.Count && route.keys[route.ki] == n) route.ki++;
                 if (route.ki >= route.keys.Count && !route.pull) route.pull = true;
             }
-            if (!n.junction || P.app == null || P.app.n != n) { P.entry = null; return; }
+            if (P.app == null || P.app.n != n) { P.entry = null; return; }
             int arm = P.app.arm;
-            string c = n.ctl[arm];
             P.inArm = arm;
-            if (c == "stop" && (P.app.crossed ? P.app.mv : P.app.minV) * 3.6f > 2) Fault("STOP", 3);
-            if (c == "light")
-            {
-                var L = P.app.crossed ? P.app.ls : Road.LightState(n, arm, simT);
-                if (L.st == "R" || L.st == "RY") Fault("RED_LIGHT", 3);
-                else if (L.st == "Y" && L.age > 1.2f) Fault("AMBER", 3);
-            }
             var en = new Entry { n = n, arm = arm, ind = P.ind ?? P.app.ind };
-            foreach (var a in AI)
+            if (n.junction)
             {
-                if (a.inNode == n) en.snap.Add(new SnapItem { arm = a.inArm, outA = a.outArm, inN = true, dl = 0, v = a.v });
-                else if (a.headNode == n && a.edgeMode)
-                    en.snap.Add(new SnapItem { arm = Road.ArmOf(n, a.from), outA = a.outArm, inN = false, dl = a.distLine, v = a.v });
+                string c = n.ctl[arm];
+                if (c == "stop" && (P.app.crossed ? P.app.mv : P.app.minV) * 3.6f > 2) Fault("STOP", 3);
+                if (c == "light")
+                {
+                    var L = P.app.crossed ? P.app.ls : Road.LightState(n, arm, simT);
+                    if (L.st == "R" || L.st == "RY") Fault("RED_LIGHT", 3);
+                    else if (L.st == "Y" && L.age > 1.2f) Fault("AMBER", 3);
+                }
+                foreach (var a in AI)
+                {
+                    if (a.inNode == n) en.snap.Add(new SnapItem { arm = a.inArm, outA = a.outArm, inN = true, dl = 0, v = a.v });
+                    else if (a.headNode == n && a.edgeMode)
+                        en.snap.Add(new SnapItem { arm = Road.ArmOfEdge(n, a.e), outA = a.outArm, inN = false, dl = a.distLine, v = a.v });
+                }
             }
             P.entry = en;
         }
 
+        /// <summary>Changing between a slip road and the carriageway is a lane change: merging needs the
+        /// left indicator, leaving the right one.</summary>
+        void SlipChange(Edge from, Edge to, string ind)
+        {
+            string need = from.kind == "ramp" && to.kind == "mw" ? "L" : from.kind == "mw" && to.kind == "ramp" ? "R" : null;
+            if (need == null) return;
+            if (ind != need && P.ind != need) Fault("LANE_NO_IND", 6);
+            else if (P.ind == need) P.ind = null;
+        }
+
         void OnExitNode(Node n, Edge e)
         {
-            int outA = Road.ArmOf(n, Road.Other(e, n));
+            int outA = Road.ArmOfEdge(n, e);
             var en = P.entry;
-            if (en != null && en.n == n)
+            if (en != null && en.n == n && outA >= 0)
             {
-                string tt = Road.TurnOf(en.arm, outA);
-                if ((tt == "L" || tt == "R") && en.ind != tt) Fault("NO_IND", 2);
-                else if (tt == "S" && en.ind != null && n.deg >= 3) Fault("WRONG_IND", 2);
-                if (tt == P.ind) P.ind = null;
-                foreach (var s in en.snap)
+                if (n.junction)
                 {
-                    if (s.arm == en.arm) continue;
-                    if (Road.MustYield(n, en.arm, outA, s.arm, s.outA) && (s.inN || (s.dl < 28 && s.v > 1.5f && s.dl / s.v < 3.2f)))
+                    string tt = Road.TurnOf(n, en.arm, outA);
+                    if ((tt == "L" || tt == "R") && en.ind != tt && P.ind != tt) Fault("NO_IND", 2);
+                    else if (tt == "S" && en.ind != null && P.ind != null && n.deg >= 3) Fault("WRONG_IND", 2);
+                    if (tt == P.ind) P.ind = null;
+                    foreach (var s in en.snap)
                     {
-                        Fault("YIELD", 3);
-                        break;
+                        if (s.arm == en.arm || s.arm < 0) continue;
+                        if (Road.MustYield(n, en.arm, outA, s.arm, s.outA) && (s.inN || (s.dl < 28 && s.v > 1.5f && s.dl / s.v < 3.2f)))
+                        {
+                            Fault("YIELD", 3);
+                            break;
+                        }
                     }
                 }
+                else if (n.kind == "merge" || n.kind == "diverge") SlipChange(n.arms[en.arm], e, en.ind);
             }
             P.entry = null;
             P.inNode = null;
             P.inArm = -1;
             P.outArm = -1;
+            P.justExited = true;
             if (route != null && !route.pull)
             {
                 var nh = Road.Other(e, n);
@@ -284,40 +325,46 @@ namespace LicenceRun
         {
             Node inN = null;
             foreach (var n in Road.nodes)
-                if (Mathf.Abs(P.x - n.x) <= n.H && Mathf.Abs(P.z - n.z) <= n.H) { inN = n; break; }
-            Edge bestE = null; float bestAl = 0, bestPp = 0, bp = 1e9f;
-            foreach (var e in Road.edges)
             {
-                float px = P.x - e.a.x, pz = P.z - e.a.z, al = px * e.ux + pz * e.uz;
-                if (al < 0 || al > e.len) continue;
-                float pp = -px * e.uz + pz * e.ux;
-                if (Mathf.Abs(pp) < bp && Mathf.Abs(pp) < e.half + 8) { bp = Mathf.Abs(pp); bestE = e; bestAl = al; bestPp = pp; }
+                float dx = P.x - n.x, dz = P.z - n.z;
+                if (dx * dx + dz * dz <= n.H * n.H && Mathf.Abs(P.y - n.y) < 4) { inN = n; break; }
             }
+            EdgeHit hit;
+            bool has = Road.NearestEdge(P.x, P.z, P.y, P.e, out hit);
+            if (inN != null && P.inNode != null && inN != P.inNode) { P.inNode = null; P.entry = null; }
             if (inN != null && P.inNode == null) OnEnterNode(inN);
             if (inN == null && P.inNode != null)
             {
-                if (bestE != null) OnExitNode(P.inNode, bestE);
+                if (has) OnExitNode(P.inNode, hit.e);
                 else { P.inNode = null; P.entry = null; }
             }
-            if (inN == null && bestE != null)
+            if (inN == null && has)
             {
-                var e = bestE;
-                float dot = P.fx * e.ux + P.fz * e.uz;
+                var e = hit.e;
+                float tx, tz, ex, ez, ey;
+                e.At(hit.s, out ex, out ez, out ey, out tx, out tz);
+                float dot = P.fx * tx + P.fz * tz;
                 int dirS = P.e == e ? P.dirS : (dot >= 0 ? 1 : -1);
                 if (Mathf.Abs(dot) > .3f) dirS = dot > 0 ? 1 : -1;
-                if (P.e != e) { P.e = e; P.prevAl = null; P.limPrev = P.lim; P.limPrevSet = true; }
+                if (P.e != e)
+                {
+                    // straight from one edge onto another without a junction in between: the accel / decel lanes
+                    if (P.e != null && !P.justExited) SlipChange(P.e, e, P.app != null ? P.app.ind : null);
+                    P.e = e; P.prevAl = null; P.limPrev = P.lim; P.limPrevSet = true;
+                }
+                P.justExited = false;
                 var headN = dirS > 0 ? e.b : e.a; var fromN = dirS > 0 ? e.a : e.b;
                 if (P.dirS != dirS && P.headNode != null && P.headNode != headN && route != null && !route.pull && P.e == e) BuildPath(headN, fromN);
                 P.dirS = dirS;
                 P.headNode = headN;
                 P.fromNode = fromN;
-                P.lat = bestPp * dirS;
-                P.al = bestAl;
-                float toN = dirS > 0 ? e.len - bestAl : bestAl;
-                P.distLine = toN - headN.H - P.len / 2;
-                if (headN.junction)
+                P.lat = hit.lat * dirS;
+                P.al = hit.s;
+                float toN = dirS > 0 ? e.len - hit.s : hit.s;
+                P.distLine = toN - P.len / 2;
+                int arm = Road.ArmOfEdge(headN, e);
+                if (headN.deg >= 3 && arm >= 0)
                 {
-                    int arm = Road.ArmOf(headN, fromN);
                     if (P.app == null || P.app.n != headN) P.app = new Approach { n = headN, arm = arm, minV = 99 };
                     P.inArm = arm;
                     if (P.distLine < 16 && P.distLine > -3) P.app.minV = Mathf.Min(P.app.minV, Mathf.Abs(P.v));
@@ -329,17 +376,16 @@ namespace LicenceRun
                     }
                     if (P.app.crossed && Mathf.Abs(P.v) < .5f) P.app.crossed = false;
                     P.app.pdl = P.distLine;
-                    if (P.distLine < 45 && P.ind != null) P.app.ind = P.ind;
-                    int g = P.ind == "L" ? (arm + 1) % 4 : P.ind == "R" ? (arm + 3) % 4 : (arm + 2) % 4;
-                    P.outArm = headN.arms[g] != null ? g : -1;
+                    if (P.distLine < (e.kind == "mw" || e.kind == "ramp" ? 220 : 45) && P.ind != null) P.app.ind = P.ind;
+                    P.outArm = Road.OutFor(headN, arm, P.ind);
                 }
                 else { P.app = null; P.inArm = -1; }
                 var nl = Road.LimitFor(e, S.cls);
-                float trav = dirS > 0 ? bestAl : e.len - bestAl;
-                if (trav < fromN.H + 22 && P.limPrevSet)
+                float trav = dirS > 0 ? hit.s : e.len - hit.s;
+                if (trav < 22 && P.limPrevSet)
                     P.lim = (nl == null || P.limPrev == null) ? (int?)null : Mathf.Max(nl.Value, P.limPrev.Value);
                 else P.lim = nl;
-                if (trav >= fromN.H + 22) { P.limPrevSet = false; P.limPrev = null; }
+                if (trav >= 22) { P.limPrevSet = false; P.limPrev = null; }
                 P.zone = e.zone;
             }
             else if (inN != null)
@@ -367,9 +413,9 @@ namespace LicenceRun
             }
             if (P.inNode != null) return;
             float lat = P.lat;
-            if (e.median > 0)
+            if (e.oneway && P.dirS < 0 && P.v > 1) Fault("WRONG_WAY", 5);
+            if (e.kind == "mw")
             {
-                if (lat < 0) Fault("WRONG_WAY", 5);
                 int lane = Road.LaneAt(e, lat);
                 // joining a carriageway (from a slip road or a bend) is not a lane change: start from where we are
                 if (P.laneE != e) { P.laneE = e; P.lane = lane; }
@@ -401,7 +447,7 @@ namespace LicenceRun
                     P.overT[a] = rel;
                 }
             }
-            else
+            else if (!e.oneway)
             {
                 if (lat < -.35f)
                 {
@@ -431,7 +477,7 @@ namespace LicenceRun
                 if (P.tailT > 2.5f) { Fault("DISTANCE", 12); P.tailT = 0; }
             }
             else P.tailT = 0;
-            if ((e.zone == "r" || e.zone == "m") && P.distLine > 60 && gap > 80 && !route.pull)
+            if ((e.zone == "r" || e.zone == "m") && e.kind != "ramp" && P.distLine > 60 && gap > 80 && route != null && !route.pull)
             {
                 float rf = lim == null ? 130 : lim.Value;
                 if (kmh < rf * .45f) P.slowT += dt; else P.slowT = 0;
@@ -468,7 +514,7 @@ namespace LicenceRun
         {
             foreach (var a in AI)
             {
-                if (Mathf.Abs(a.x - P.x) > 16 || Mathf.Abs(a.z - P.z) > 16) continue;
+                if (Mathf.Abs(a.x - P.x) > 16 || Mathf.Abs(a.z - P.z) > 16 || Mathf.Abs(a.y - P.y) > 2.5f) continue;
                 float o, vx, vz;
                 if (Obb(P, a, out o, out vx, out vz))
                 {
@@ -511,8 +557,13 @@ namespace LicenceRun
             else if (th > 0) a = P.v < -.3f ? sp.brake * th : sp.acc * th * (1 - Mathf.Max(0, P.v) / sp.vmax);
             a -= .0006f * P.v * Mathf.Abs(P.v);
             if (th == 0 && br == 0) a -= .35f * U.Sgn(P.v);
-            string surf = Road.Classify(P.x + P.fx * P.len * .45f, P.z + P.fz * P.len * .45f);
+            float yF, yR;
+            string surf = Road.Surface(P.x + P.fx * P.len * .45f, P.z + P.fz * P.len * .45f, P.y, out yF);
+            Road.Surface(P.x - P.fx * P.len * .45f, P.z - P.fz * P.len * .45f, P.y, out yR);
             if (surf == "grass" || surf == "side") a -= 1.5f * U.Sgn(P.v);
+            // climbing and descending: gravity along the slope
+            float slope = U.Clamp((yF - yR) / Mathf.Max(1f, P.len * .9f), -.3f, .3f);
+            a -= 9.81f * slope;
             P.revIn = br > 0 && P.v < .5f;
             float pv = P.v;
             P.v += a * dt;
@@ -545,7 +596,8 @@ namespace LicenceRun
             {
                 float l = pts[i, 0], w = pts[i, 1];
                 float x = P.x + P.fx * l - P.fz * w, z = P.z + P.fz * l + P.fx * w;
-                string c = Road.Classify(x, z);
+                float cy;
+                string c = Road.Surface(x, z, P.y, out cy);
                 if (c == "wall") hit = true;
                 else if (c == "side") kerb = true;
             }
@@ -555,7 +607,11 @@ namespace LicenceRun
                 if (Mathf.Abs(P.v) > 2.5f) Fault("CRASH_OBJ", 4);
                 P.v *= -.15f;
             }
-            string cc = Road.Classify(P.x, P.z);
+            float ny;
+            string cc = Road.Surface(P.x, P.z, P.y, out ny);
+            // follow the ground (small steps are smoothed, e.g. kerbs)
+            P.y = Mathf.Abs(ny - P.y) > 1.5f ? ny : Mathf.Lerp(P.y, ny, 1 - Mathf.Exp(-dt * 20));
+            P.pitch = Mathf.Lerp(P.pitch, Mathf.Atan(slope), 1 - Mathf.Exp(-dt * 8));
             if (cc == "side" || (kerb && Mathf.Abs(P.v) > 1)) Fault("CURB", 6);
             if (cc == "grass") Fault("OFFROAD", 8);
         }

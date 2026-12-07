@@ -138,6 +138,8 @@ namespace LicenceRun
                 var parent = new GameObject(match).transform;
                 parent.SetParent(root.transform, false);
                 bool isGlow = mats.Length > 0 && mats[0] == glowMat;
+                bool tree = match.Contains("treeLeaves") || match.Contains("inst_trunk");
+                if (tree) { BuildTrees(parent, g, list, mats[0], match.Contains("treeLeaves"), made); Object.Destroy(pt.gameObject); continue; }
                 foreach (var mesh in Combine(g, list))
                 {
                     var go = new GameObject("chunk");
@@ -154,6 +156,169 @@ namespace LicenceRun
                 if (isGlow) lampGlows.Add(parent.gameObject);
                 Object.Destroy(pt.gameObject);
             }
+        }
+
+        // ---------- trees: drawn instanced in 250 m tiles near the camera, simple stand-ins further away ----------
+        static Material farLeaf, farTrunk;
+        const float TILE = 250f, NEAR = 430f;
+
+        class TreeSet { public Mesh mesh; public Material mat; public bool shadows; }
+        class TreeTile
+        {
+            public Vector3 c;
+            public Bounds b;
+            public bool near, init;
+            public readonly List<int> set = new List<int>();
+            public readonly List<Matrix4x4[]> mats = new List<Matrix4x4[]>();
+            public readonly List<Renderer> far = new List<Renderer>();
+        }
+        readonly List<TreeSet> treeSets = new List<TreeSet>();
+        readonly Dictionary<long, TreeTile> treeTiles = new Dictionary<long, TreeTile>();
+
+        /// <summary>A prototype mesh from exported geometry, mirrored into Unity space.</summary>
+        static Mesh ProtoMesh(Dictionary<string, object> g)
+        {
+            var P = MiniJson.Arr(g["p"]); var N = MiniJson.Arr(g["n"]); var UV = MiniJson.Arr(g["uv"]); var I = MiniJson.Arr(g["i"]);
+            int nv = P.Count / 3;
+            var v = new Vector3[nv]; var n = new Vector3[nv]; var uv = new Vector2[nv];
+            for (int i = 0; i < nv; i++)
+            {
+                v[i] = new Vector3(-MiniJson.F(P[i * 3]), MiniJson.F(P[i * 3 + 1]), MiniJson.F(P[i * 3 + 2]));
+                n[i] = N.Count > 0 ? new Vector3(-MiniJson.F(N[i * 3]), MiniJson.F(N[i * 3 + 1]), MiniJson.F(N[i * 3 + 2])) : Vector3.up;
+                uv[i] = UV.Count > 0 ? new Vector2(MiniJson.F(UV[i * 2]), 1f - MiniJson.F(UV[i * 2 + 1])) : Vector2.zero;
+            }
+            var t = new int[I.Count];
+            for (int i = 0; i + 2 < I.Count; i += 3)
+            {
+                t[i] = (int)MiniJson.F(I[i]); t[i + 1] = (int)MiniJson.F(I[i + 2]); t[i + 2] = (int)MiniJson.F(I[i + 1]);
+            }
+            var m = new Mesh();
+            if (nv > 65000) m.indexFormat = IndexFormat.UInt32;
+            m.vertices = v; m.normals = n; m.uv = uv; m.triangles = t;
+            m.RecalculateBounds();
+            return m;
+        }
+
+        void BuildTrees(Transform parent, Dictionary<string, object> g, List<object> list, Material mat, bool leaves, List<Mesh> made)
+        {
+            int si = treeSets.Count;
+            var im = new Material(mat) { enableInstancing = true };
+            treeSets.Add(new TreeSet { mesh = ProtoMesh(g), mat = im, shadows = leaves });
+            var groups = new Dictionary<long, List<object>>();
+            foreach (var o in list)
+            {
+                var it = MiniJson.Arr(o);
+                long k = ((long)Mathf.FloorToInt(MiniJson.F(it[0]) / TILE) << 32) ^ (uint)Mathf.FloorToInt(MiniJson.F(it[2]) / TILE);
+                List<object> l;
+                if (!groups.TryGetValue(k, out l)) { l = new List<object>(); groups[k] = l; }
+                l.Add(o);
+            }
+            // the simple stand-in: a six-sided double cone over the crown's bounds (or a thin trunk)
+            var P = MiniJson.Arr(g["p"]);
+            float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+            for (int i = 0; i < P.Count; i += 3)
+            {
+                float x = MiniJson.F(P[i]), y = MiniJson.F(P[i + 1]), z = MiniJson.F(P[i + 2]);
+                x0 = Mathf.Min(x0, x); x1 = Mathf.Max(x1, x); y0 = Mathf.Min(y0, y); y1 = Mathf.Max(y1, y); z0 = Mathf.Min(z0, z); z1 = Mathf.Max(z1, z);
+            }
+            var low = LowTree(leaves, (x0 + x1) / 2, (z0 + z1) / 2, Mathf.Max(x1 - x0, z1 - z0) / 2 * (leaves ? .85f : 1f), y0, y1);
+            var lowGeo = new Dictionary<string, object> { { "p", low[0] }, { "n", low[1] }, { "uv", new List<object>() }, { "i", low[2] } };
+            if (farLeaf == null)
+            {
+                farLeaf = MatUtil.Lit(GameData.Hex(0x34502a));
+                farTrunk = MatUtil.Lit(GameData.Hex(0x4a3b2c));
+            }
+            foreach (var kv in groups)
+            {
+                TreeTile tile;
+                if (!treeTiles.TryGetValue(kv.Key, out tile)) { tile = new TreeTile(); treeTiles[kv.Key] = tile; }
+                // instance matrices (game space -> Unity: mirror x, so the yaw turns the other way)
+                var all = new List<Matrix4x4>();
+                Vector3 mn = new Vector3(1e9f, 1e9f, 1e9f), mx = new Vector3(-1e9f, -1e9f, -1e9f);
+                foreach (var o in kv.Value)
+                {
+                    var it = MiniJson.Arr(o);
+                    var pos = U.W(MiniJson.F(it[0]), MiniJson.F(it[1]), MiniJson.F(it[2]));
+                    all.Add(Matrix4x4.TRS(pos, Quaternion.Euler(0, -MiniJson.F(it[3]) * Mathf.Rad2Deg, 0), new Vector3(MiniJson.F(it[4]), MiniJson.F(it[5]), MiniJson.F(it[6]))));
+                    mn = Vector3.Min(mn, pos); mx = Vector3.Max(mx, pos);
+                }
+                for (int s0 = 0; s0 < all.Count; s0 += 1000)
+                {
+                    tile.set.Add(si);
+                    tile.mats.Add(all.GetRange(s0, Mathf.Min(1000, all.Count - s0)).ToArray());
+                }
+                var b = new Bounds((mn + mx) / 2, mx - mn + new Vector3(16, 40, 16));
+                if (!tile.init) { tile.b = b; tile.init = true; } else tile.b.Encapsulate(b);
+                tile.c = tile.b.center;
+                // far stand-ins: static meshes, switched off while the tile is drawn in full
+                foreach (var mesh in Combine(lowGeo, kv.Value))
+                {
+                    var go = new GameObject("trees_far");
+                    go.transform.SetParent(parent, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var mr = go.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = leaves ? farLeaf : farTrunk;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mesh.UploadMeshData(true);
+                    if (made != null) made.Add(mesh);
+                    tile.far.Add(mr);
+                }
+            }
+        }
+
+        /// <summary>Every frame: full trees (instanced) on the tiles near the camera, stand-ins elsewhere.</summary>
+        public void DrawTrees(Vector3 cam)
+        {
+            foreach (var tile in treeTiles.Values)
+            {
+                float dx = tile.c.x - cam.x, dz = tile.c.z - cam.z;
+                bool near = dx * dx + dz * dz < NEAR * NEAR;
+                if (near != tile.near)
+                {
+                    tile.near = near;
+                    foreach (var r in tile.far) if (r != null) r.enabled = !near;
+                }
+                if (!near) continue;
+                for (int i = 0; i < tile.mats.Count; i++)
+                {
+                    var ts = treeSets[tile.set[i]];
+                    var rp = new RenderParams(ts.mat)
+                    {
+                        worldBounds = tile.b,
+                        shadowCastingMode = ts.shadows ? ShadowCastingMode.On : ShadowCastingMode.Off,
+                        receiveShadows = true,
+                        layer = 0
+                    };
+                    Graphics.RenderMeshInstanced(rp, ts.mesh, 0, tile.mats[i]);
+                }
+            }
+        }
+
+        /// <summary>Geometry lists (p, n, i) of a stand-in tree: a crown of two six-sided cones, or a thin trunk.</summary>
+        static List<object>[] LowTree(bool crown, float cx, float cz, float r, float y0, float y1)
+        {
+            var p = new List<object>(); var n = new List<object>(); var idx = new List<object>();
+            const int K = 6;
+            float yMid = crown ? y0 + (y1 - y0) * .45f : y0, yTop = y1, yBot = crown ? y0 : y0;
+            if (!crown) r = Mathf.Max(.12f, r * .25f);
+            // ring + apex (+ bottom apex for the crown)
+            for (int k = 0; k < K; k++)
+            {
+                float a = k * Mathf.PI * 2 / K, ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+                p.Add((double)(cx + ca * r)); p.Add((double)yMid); p.Add((double)(cz + sa * r));
+                n.Add((double)ca); n.Add(0.0); n.Add((double)sa);
+            }
+            p.Add((double)cx); p.Add((double)yTop); p.Add((double)cz); n.Add(0.0); n.Add(1.0); n.Add(0.0);
+            int top = K;
+            int bot = -1;
+            if (crown) { p.Add((double)cx); p.Add((double)yBot + (y1 - y0) * .1f); p.Add((double)cz); n.Add(0.0); n.Add(-1.0); n.Add(0.0); bot = K + 1; }
+            for (int k = 0; k < K; k++)
+            {
+                int a = k, b = (k + 1) % K;
+                idx.Add((double)a); idx.Add((double)top); idx.Add((double)b);
+                if (bot >= 0) { idx.Add((double)a); idx.Add((double)b); idx.Add((double)bot); }
+            }
+            return new[] { p, n, idx };
         }
 
         // small facade and street parts: no shadows of their own (names: proto_c_<city>_<kind>_...)
@@ -241,7 +406,7 @@ namespace LicenceRun
                 var parts = nm.Split('_');
                 if (parts.Length < 4) continue;
                 int nid = int.Parse(parts[1]), d = int.Parse(parts[2]), k = int.Parse(parts[3]);
-                int key = nid * 4 + d;
+                int key = nid * 8 + d;
                 Material[] arr;
                 if (!discs.TryGetValue(key, out arr))
                 {
@@ -260,8 +425,8 @@ namespace LicenceRun
         {
             foreach (var kv in discs)
             {
-                var n = Road.nodes[kv.Key / 4];
-                int d = kv.Key % 4;
+                var n = Road.nodes[kv.Key / 8];
+                int d = kv.Key % 8;
                 string st = Road.LightState(n, d, simT).st;
                 var lm = kv.Value;
                 if (lm[0] != null) lm[0].SetColor("_Color", st == "R" || st == "RY" ? GameData.Hex(0xff2a2a) : GameData.Hex(0x2a1010));

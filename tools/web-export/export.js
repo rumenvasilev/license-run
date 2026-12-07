@@ -29,43 +29,40 @@ window.__export = async function(){
     const list=[]; root.traverse(o=>{ if(o.isSprite) list.push(o); });
     for(const sp of list){ const p=new THREE.Object3D(); p.name=nameOf(sp); p.position.copy(sp.position); p.scale.copy(sp.scale); sp.parent.add(p); sp.parent.remove(sp); }
   }
-  // ---------- world ----------
+  // ---------- world: generated map (world/net.js) built with world/world3d.js ----------
   const world = scene.children.find(o=>o.isGroup && o.children.some(c=>c.name==='city'));
-  // name things
-  world.traverse(o=>{
-    if(!o.isMesh) return;
-    const ms=Array.isArray(o.material)?o.material:[o.material];
-    for(const m of ms){
-      if(!m.name){
-        if(m.map && m.map.image && m.map.image.width===128 && m.blending===THREE.AdditiveBlending) m.name='LR_glow';
-      }
-    }
-  });
-  const lampHeads=[]; world.children.forEach(o=>{ if(o.isInstancedMesh && o.geometry.type==='BoxGeometry' && o.geometry.parameters.width===.6) { o.name='lampHeads'; o.material.name='LR_lampHead'; } });
-  world.children.forEach(o=>{ if(o.isInstancedMesh && o.material.name==='LR_glow') o.name='lampGlows'; });
-  world.children.forEach(o=>{ const m=o.material; if(o.isInstancedMesh && m && m.map && m.alphaTest>0) o.name='treeLeaves'; });
-  world.children.forEach(o=>{ if(o.isInstancedMesh && !o.name) o.name='inst_'+(o.geometry.type||'g'); });
-  const city=world.getObjectByName('city');
-  (Array.isArray(city.material)?city.material:[city.material]).forEach((m,i)=>{ if(m.userData.photo){ m.name='LR_photo_'+i; m.emissiveIntensity=1; } else if(!m.name) m.name='LR_roof'; });
-  // sidewalks: named so Unity can swap in each town's paving
-  world.traverse(o=>{ if(o.isMesh && o.geometry && o.geometry.type==='ExtrudeGeometry' && !Array.isArray(o.material)) o.material.name='LR_sidewalk'; });
+  const city = world.getObjectByName('city');
   const brickTex = city.material[city.material.length - 2].map;
-  // trees and lamps (instanced) are obstacles for street furniture
-  const obst=[]; { const m4o=new THREE.Matrix4(), po=new THREE.Vector3(); world.children.forEach(o=>{ if(o.isInstancedMesh) for(let i=0;i<o.count;i++){ o.getMatrixAt(i,m4o); po.setFromMatrixPosition(m4o); if(po.x>-20&&po.x<420&&po.z>-20&&po.z<420) obst.push([po.x,po.z]); } }); }
-  const wc = world.clone(true);
-  wc.remove(wc.getObjectByName('city'));   // buildings now come from the per-town models below
-  // materials are shared by clone (ok). keep glows visible for export
-  wc.traverse(o=>{ o.visible=true; });
+  // borrow the original game's materials and models
+  const kids = world.children;
+  const ground = kids.find(o=>o.isMesh && o.geometry.type==='PlaneGeometry' && o.geometry.parameters.width===5000);
+  const townPlane = kids.find(o=>o.isMesh && o.geometry.type==='PlaneGeometry' && o.geometry.parameters.width===407);
+  const block = kids.find(o=>o.isMesh && o.geometry.type==='ExtrudeGeometry');
+  const ims = kids.filter(o=>o.isInstancedMesh);
+  const poleIM = ims.find(o=>o.geometry.type==='CylinderGeometry'), headIM = ims.find(o=>o.geometry.type==='BoxGeometry' && o.geometry.parameters.width===.6);
+  const glowIM = ims.find(o=>o.geometry.type==='PlaneGeometry' && o.material.map);
+  headIM.material.name='LR_lampHead'; glowIM.material.name='LR_glow';
+  const treeIMs = ims.filter(o=>o.geometry.type==='BufferGeometry');
+  const trees = []; for(let i=0;i+1<treeIMs.length && trees.length<3;i+=2){ const a=treeIMs[i], b2=treeIMs[i+1]; const leaf=b2.material.alphaTest>0?b2:a, trunk=leaf===a?b2:a; trees.push({trunkGeo:trunk.geometry, trunkMat:trunk.material, leafGeo:leaf.geometry, leafMat:leaf.material}); }
+  const ref = { grass: ground.material, asph: townPlane.material, side: block.material, poleGeo: poleIM.geometry, poleMat: poleIM.material, headGeo: headIM.geometry, headMat: headIM.material,
+    glowGeo: glowIM.geometry, glowMat: glowIM.material, trees, SIGN: L.SIGN, CO: L.data.CO, darkMat: L.MAT.dark, signBack: L.MAT.signBack,
+    signPoleGeo: h => new THREE.CylinderGeometry(.05,.05,h,6), lightPoleGeo: new THREE.CylinderGeometry(.08,.08,3.4,6), lightHeadGeo: new THREE.BoxGeometry(.42,1.2,.3), discGeo: new THREE.CircleGeometry(.14,14) };
+  const W = window.LRNET.build();
+  out.network = window.LRNET.toJSON(W);
+  const wc = window.LRWORLD.build(W, ref);
+  out.worldStats = wc.userData.stats;
+  // trees and lamps in town are obstacles for street furniture
+  const obst=[]; { const m4o=new THREE.Matrix4(), po=new THREE.Vector3(); wc.children.forEach(o=>{ if(o.isInstancedMesh) for(let i=0;i<o.count;i++){ o.getMatrixAt(i,m4o); po.setFromMatrixPosition(m4o); if(Math.hypot(po.x,po.z)<460) obst.push([po.x,po.z]); } }); }
   // instanced meshes -> one prototype mesh + transform list (rebuilt in Unity)
   let pk=0;
   const toProtos = root => {
-    const inst={}, protoGeo={}; const ims=[]; root.traverse(o=>{ if(o.isInstancedMesh) ims.push(o); });
+    const inst={}, protoGeo={}; const list=[]; root.traverse(o=>{ if(o.isInstancedMesh) list.push(o); });
     const m4=new THREE.Matrix4(), p=new THREE.Vector3(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), eu=new THREE.Euler();
-    for(const im of ims){
+    for(const im of list){
       const name='proto_'+(im.name||'inst')+'_'+(pk++);
-      const list=[];
-      for(let i=0;i<im.count;i++){ im.getMatrixAt(i,m4); m4.decompose(p,q,sc); eu.setFromQuaternion(q,'YXZ'); list.push([+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3),+eu.y.toFixed(4),+sc.x.toFixed(3),+sc.y.toFixed(3),+sc.z.toFixed(3)]); }
-      inst[name]=list;
+      const lst=[];
+      for(let i=0;i<im.count;i++){ im.getMatrixAt(i,m4); m4.decompose(p,q,sc); eu.setFromQuaternion(q,'YXZ'); lst.push([+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3),+eu.y.toFixed(4),+sc.x.toFixed(3),+sc.y.toFixed(3),+sc.z.toFixed(3)]); }
+      inst[name]=lst;
       { const g=im.geometry; const P=g.attributes.position, N=g.attributes.normal, UV=g.attributes.uv;
         const r=(v,k)=>Math.round(v*k)/k; const geo={p:[],n:[],uv:[],i:[]};
         for(let i=0;i<P.count;i++){ geo.p.push(r(P.getX(i),1e4),r(P.getY(i),1e4),r(P.getZ(i),1e4)); if(N) geo.n.push(r(N.getX(i),1e3),r(N.getY(i),1e3),r(N.getZ(i),1e3)); if(UV) geo.uv.push(r(UV.getX(i),1e4),r(UV.getY(i),1e4)); }
@@ -81,25 +78,18 @@ window.__export = async function(){
   out.instances=inst; out.protoGeo=protoGeo;
   out.world = b64(await toGLB(wc));
   // ---------- towns: New York, Berlin, Paris, Sofia ----------
+  const rows = window.LRWORLD.townRows(W, 4.6, 14), extra = { boulevards: window.LRWORLD.boulevards(W) };
   out.cityStats = {};
   for(const key of ['ny','berlin','paris','sofia']){
-    const g = window.LR3D.buildCity(key, window.__cityB, brickTex, obst);
+    const g = window.LR3D.buildCity(key, rows, brickTex, obst, extra);
     out.cityStats[key] = g.userData.stats;
     const r = toProtos(g);
     out['city_'+key] = b64(await toGLB(g));
     out['cityData_'+key] = {geo: r.protoGeo, inst: r.inst};
   }
-  // ---------- signs per country ----------
+  // ---------- signs and traffic lights per country ----------
   for(const cc of ['de','fr','bg']){
-    L.S.cc=cc; L.buildSigns();
-    const sg = scene.children[scene.children.length-1];
-    sg.traverse(o=>{
-      if(o.isMesh && o.geometry.type==='CircleGeometry'){ }
-    });
-    // name light discs from lightHeads via material identity
-    const lh = L.lightHeads;
-    for(const h of lh) h.lm.forEach((m,k)=>{ m.name=`LRL_${h.n.id}_${h.d}_${k}`; });
-    sg.traverse(o=>{ if(o.isMesh && o.material && /^LRL_/.test(o.material.name)) o.name=o.material.name; });
+    const sg = window.LRWORLD.buildSigns(W, cc, ref);
     L.linearize(sg);
     out['signs_'+cc] = b64(await toGLB(sg));
   }
@@ -121,8 +111,7 @@ window.__export = async function(){
   ped.children[0].material = ped.children[0].material.clone(); ped.children[0].material.name='LR_pedShirt';
   out.ped = b64(await toGLB(ped));
   // ---------- textures ----------
-  const glowMat = world.children.find(o=>o.name==='lampGlows').material;
-  out.glowTex = glowMat.map.image.toDataURL('image/png');
+  out.glowTex = glowIM.material.map.image.toDataURL('image/png');
   out.data = L.data;
   return out;
 };

@@ -144,6 +144,12 @@ namespace LicenceRun.EditorTools
             MakeMat("LR_LitTransparent", lit, Transparent);
             MakeMat("LR_Unlit", unlit, m => { });
             MakeMat("LR_UnlitTransparent", unlit, Transparent);
+            // trees are drawn with GPU instancing: keep the instancing variants of these two in the build
+            foreach (var n in new[] { "LR_Lit", "LR_LitClip" })
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(MatDir + "/" + n + ".mat");
+                if (m != null && !m.enableInstancing) { m.enableInstancing = true; EditorUtility.SetDirty(m); }
+            }
         }
 
         static void Clip(Material m)

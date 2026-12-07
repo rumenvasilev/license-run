@@ -12,6 +12,7 @@ namespace LicenceRun
         public RenderTexture rt;
         Transform root;
         Mesh routeMesh, dotMesh, arrowMesh;
+        GameObject roadsNear, roadsFar;
         Transform arrow;
         Material routeMat, carMat, arrowMat, redM, ambM, grnM;
         readonly List<Transform> aiDots = new List<Transform>();
@@ -29,16 +30,29 @@ namespace LicenceRun
             cam.backgroundColor = new Color(6 / 255f, 10 / 255f, 24 / 255f, 1f);
             cam.targetTexture = rt;
             cam.nearClipPlane = 1;
-            cam.farClipPlane = 400;
+            cam.farClipPlane = 600;
             cam.transform.rotation = Quaternion.LookRotation(Vector3.down, new Vector3(0, 0, -1));
             root = new GameObject("MapGeometry").transform;
             var roadMat = MatUtil.MapColor(GameData.Hex(0x3b4670));
-            foreach (var e in Road.edges)
+            var townMat = MatUtil.MapColor(GameData.Hex(0x1c2440));
+            // the built-up area, then the roads (true width close up, widened on the whole-map view)
+            var town = new List<Vector3>(); var tt = new List<int>();
+            town.Add(U.W(0, 0, 0));
+            for (int i = 0; i < Road.townX.Length; i++) town.Add(U.W(Road.townX[i], 0, Road.townZ[i]));
+            for (int i = 0; i < Road.townX.Length; i++) { tt.Add(0); tt.Add(1 + (i + 1) % Road.townX.Length); tt.Add(1 + i); }
+            var tm = new Mesh(); tm.SetVertices(town); tm.SetTriangles(tt, 0); tm.RecalculateBounds();
+            Add("town", tm, townMat, -1);
+            roadsNear = new GameObject("roadsNear"); roadsNear.layer = Layer; roadsNear.transform.SetParent(root, false);
+            roadsFar = new GameObject("roadsFar"); roadsFar.layer = Layer; roadsFar.transform.SetParent(root, false);
+            foreach (var r in Road.roads)
             {
-                float w = e.half * 2;
-                var q = Strip(new[] { new Vector2(e.a.x, e.a.z), new Vector2(e.b.x, e.b.z) }, w, true);
-                Add("road", q, roadMat, 0);
+                var pts = new Vector2[r.px.Length];
+                for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(r.px[i], r.pz[i]);
+                float w = r.half * 2 + (r.kind == "mw" ? 1.5f : 0);
+                Add("road", Strip(pts, w, true), roadMat, 0).transform.SetParent(roadsNear.transform, false);
+                Add("road", Strip(pts, Mathf.Max(w, r.kind == "mw" ? 16 : r.kind == "town" ? 10 : 12), true), roadMat, 0).transform.SetParent(roadsFar.transform, false);
             }
+            roadsFar.SetActive(false);
             routeMat = MatUtil.MapColor(GameData.Hex(0xffb627));
             routeMesh = new Mesh { name = "Route" };
             Add("route", routeMesh, routeMat, 1);
@@ -121,24 +135,22 @@ namespace LicenceRun
             foreach (var h in heads)
             {
                 var go = Add("light", dotMesh, redM, 2);
-                go.transform.position = U.W(h.Key.x + Road.AV[h.Value, 0] * 10, 1, h.Key.z + Road.AV[h.Value, 1] * 10);
+                var n = h.Key; int d = h.Value;
+                go.transform.position = U.W(n.x + n.adx[d] * (n.H + 2), 1, n.z + n.adz[d] * (n.H + 2));
                 lightDots.Add(new KeyValuePair<Transform, KeyValuePair<Node, int>>(go.transform, h));
             }
         }
 
         public void Update(PlayerCar P, List<AICar> AI, Route route, float simT)
         {
-            float scale = big ? 1400f / 420f : 1f;
-            if (big) cam.transform.position = U.W(200, 200, 200);
+            if (big) cam.transform.position = U.W(0, 200, 0);
             else cam.transform.position = U.W(P.x, 200, P.z);
-            cam.orthographicSize = big ? 700 : 210;
+            cam.orthographicSize = big ? 2080 : 210;
+            if (roadsFar.activeSelf != big) { roadsFar.SetActive(big); roadsNear.SetActive(!big); }
             // route
             if (route != null && route.path.Count > 0)
             {
-                var pts = new Vector2[route.path.Count + 1];
-                pts[0] = new Vector2(P.x, P.z);
-                for (int i = 0; i < route.path.Count; i++) pts[i + 1] = new Vector2(route.path[i].x, route.path[i].z);
-                Strip(pts, big ? 10 : 4.5f, false, routeMesh);
+                Strip(RoutePoints(P, route), big ? 26 : 4.5f, false, routeMesh);
             }
             else routeMesh.Clear();
             // lights
@@ -146,7 +158,7 @@ namespace LicenceRun
             {
                 string st = Road.LightState(d.Value.Key, d.Value.Value, simT).st;
                 d.Key.GetComponent<MeshRenderer>().sharedMaterial = st == "G" ? grnM : st == "Y" ? ambM : redM;
-                float r = big ? 6 : 2.4f;
+                float r = big ? 16 : 2.4f;
                 d.Key.localScale = new Vector3(r, 1, r);
             }
             // traffic
@@ -161,14 +173,45 @@ namespace LicenceRun
                 bool on = i < AI.Count;
                 aiDots[i].gameObject.SetActive(on);
                 if (!on) continue;
-                float s = big ? 9 : 4;
+                float s = big ? 26 : 4;
                 aiDots[i].position = U.W(AI[i].x, 2, AI[i].z);
                 aiDots[i].localScale = new Vector3(s, s, 1);
             }
-            float k = big ? 14 : 6;
+            float k = big ? 40 : 6;
             arrow.position = U.W(P.x, 3, P.z);
             arrow.rotation = U.Yaw(P.h + Mathf.PI);
             arrow.localScale = new Vector3(k, 1, k);
+        }
+
+        static readonly List<Vector2> rp = new List<Vector2>();
+
+        static void AddEdge(Edge e, bool fwd, float s0, float s1)
+        {
+            // points of e from s0 to s1 (distances from e.a), every ~6 m
+            int n = e.px.Length;
+            if (fwd) { for (int i = 0; i < n; i += 3) if (e.S[i] > s0 && e.S[i] < s1) rp.Add(new Vector2(e.px[i], e.pz[i])); }
+            else { for (int i = n - 1; i >= 0; i -= 3) if (e.S[i] > s0 && e.S[i] < s1) rp.Add(new Vector2(e.px[i], e.pz[i])); }
+        }
+
+        /// <summary>The route ahead along the roads: from the car to the destination.</summary>
+        static Vector2[] RoutePoints(PlayerCar P, Route route)
+        {
+            rp.Clear();
+            rp.Add(new Vector2(P.x, P.z));
+            var path = route.path;
+            if (P.e != null && P.inNode == null && path.Count > 0 && path[0] == P.headNode)
+            {
+                bool fwd = P.headNode == P.e.b;
+                if (fwd) AddEdge(P.e, true, P.al, 1e9f); else AddEdge(P.e, false, -1, P.al);
+            }
+            for (int i = 0; i < path.Count; i++)
+            {
+                rp.Add(new Vector2(path[i].x, path[i].z));
+                if (i + 1 >= path.Count) break;
+                var e = Road.EdgeBetween(path[i], path[i + 1]);
+                if (e != null) AddEdge(e, e.a == path[i], -1, 1e9f);
+            }
+            return rp.ToArray();
         }
 
         public void SetActive(bool on) { if (cam != null) cam.enabled = on; }

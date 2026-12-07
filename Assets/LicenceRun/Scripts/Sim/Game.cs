@@ -238,7 +238,7 @@ namespace LicenceRun
             state = "drive";
             examEnd = false;
             endAt = -1;
-            NewRoute(P.headNode ?? Road.G[2, 2], P.fromNode);
+            NewRoute(P.headNode ?? P.inNode ?? U.Pick(Road.TownJunctions()), P.fromNode);
             ui.SetWho();
         }
 
@@ -307,21 +307,22 @@ namespace LicenceRun
             {
                 Step(dt);
                 ang += dt * .05f;
-                float cx = 200 + Mathf.Cos(ang) * 260, cz = 200 + Mathf.Sin(ang) * 260;
-                cam.transform.position = U.W(cx, 95, cz);
-                cam.transform.LookAt(U.W(200, 0, 200), Vector3.up);
+                float cx = Mathf.Cos(ang) * 420, cz = Mathf.Sin(ang) * 420;
+                cam.transform.position = U.W(cx, 130, cz);
+                cam.transform.LookAt(U.W(0, 0, 0), Vector3.up);
             }
             else if (state == "drive" && !paused)
             {
                 int n = Mathf.CeilToInt(dt / (1f / 60f));
                 for (int i = 0; i < n; i++) Step(dt / n);
                 float lean = S.cls == "A" ? -P.steer * Mathf.Min(1, Mathf.Abs(P.v) / 12) * .35f : 0;
-                P.view.SetPose(P.x, P.z, P.h, lean);
+                P.view.SetPose(P.x, P.y, P.z, P.h, lean, P.pitch);
                 bool on = Mathf.FloorToInt(simT * 2.5f) % 2 == 0;
                 P.view.SetIndicators(P.ind == "L" && on, P.ind == "R" && on);
                 P.view.SetBrake(input.Brake > 0 || (P.auto && P.autoT < 0));
-                headL.transform.position = U.W(P.x + P.fx * P.len / 2, 1.2f, P.z + P.fz * P.len / 2);
-                headL.transform.LookAt(U.W(P.x + P.fx * 30, 0, P.z + P.fz * 30));
+                float pt = Mathf.Tan(P.pitch);
+                headL.transform.position = U.W(P.x + P.fx * P.len / 2, P.y + 1.2f, P.z + P.fz * P.len / 2);
+                headL.transform.LookAt(U.W(P.x + P.fx * 30, P.y + pt * 30, P.z + P.fz * 30));
                 UpdCam(dt, false);
                 ui.UpdateHud(P, NextInstr(), route != null && route.pull, simT);
                 map.Update(P, AI, route, simT);
@@ -334,6 +335,7 @@ namespace LicenceRun
             bool live = state == "drive" && !paused && !examEnd && P.ok;
             audioFx.Tick(live, P.v, S.cls, dt);
             world.UpdateLights(simT);
+            world.DrawTrees(cam.transform.position);
             ui.Tick(dt);
         }
         bool tickPrev;
@@ -342,22 +344,25 @@ namespace LicenceRun
         {
             var sp = P.sp;
             float px, py, pz, lx, ly, lz;
+            float pt = Mathf.Tan(P.pitch);
             if (camMode == 0)
             {
-                px = P.x - P.fx * sp.cd; pz = P.z - P.fz * sp.cd; py = sp.ch;
-                lx = P.x + P.fx * 6; lz = P.z + P.fz * 6; ly = 1.3f;
+                px = P.x - P.fx * sp.cd; pz = P.z - P.fz * sp.cd; py = P.y + sp.ch - pt * sp.cd * .6f;
+                // never below the road surface behind the vehicle (cresting a hill, leaving a bridge)
+                float gy; Road.Surface(px, pz, P.y, out gy); py = Mathf.Max(py, gy + 1.2f);
+                lx = P.x + P.fx * 6; lz = P.z + P.fz * 6; ly = P.y + 1.3f + pt * 6;
             }
             else if (camMode == 1)
             {
                 float eh = S.cls == "C" || S.cls == "D" ? 2.6f : S.cls == "A" ? 1.5f : 1.2f;
                 float fw = S.cls == "D" ? sp.len / 2 - 1 : S.cls == "C" ? sp.len / 2 - 1.2f : .2f;
-                px = P.x + P.fx * fw; pz = P.z + P.fz * fw; py = eh;
-                lx = P.x + P.fx * 40; lz = P.z + P.fz * 40; ly = eh - .6f;
+                px = P.x + P.fx * fw; pz = P.z + P.fz * fw; py = P.y + eh + pt * fw;
+                lx = P.x + P.fx * 40; lz = P.z + P.fz * 40; ly = P.y + eh - .6f + pt * 40;
             }
             else
             {
-                px = P.x + .01f; pz = P.z + .01f; py = 75;
-                lx = P.x; lz = P.z; ly = 0;
+                px = P.x + .01f; pz = P.z + .01f; py = P.y + 75;
+                lx = P.x; lz = P.z; ly = P.y;
             }
             var tp = U.W(px, py, pz); var tl = U.W(lx, ly, lz);
             float k = snap || camMode != 0 ? 1 : 1 - Mathf.Exp(-dt * 7);

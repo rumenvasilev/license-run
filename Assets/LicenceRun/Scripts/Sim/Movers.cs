@@ -6,7 +6,7 @@ namespace LicenceRun
     /// <summary>Anything that drives: AI traffic and the player.</summary>
     public class Mover
     {
-        public float x, z, fx = 0, fz = 1, v, len = 4.3f, wid = 1.8f;
+        public float x, z, y, pitch, fx = 0, fz = 1, v, len = 4.3f, wid = 1.8f;
         public Node inNode, headNode;
         public int inArm = -1, outArm = -1;
         public float distLine = 99;
@@ -19,7 +19,7 @@ namespace LicenceRun
         public Edge e, next;
         public Node from, to;
         public float s, lat, vf, blinkT, patience, waitT, u, nw;
-        public int lane;
+        public int lane, laneOut;
         public bool edgeMode = true, fast, stopped, braking;
         public string blink;
         public Bez B;
@@ -64,6 +64,7 @@ namespace LicenceRun
         public float al, lat;
         public int lane;
         public Edge laneE;
+        public bool justExited;
         public float onLeft, keepT, slowT, tailT, harshT, stopT;
         public Approach app;
         public Entry entry;

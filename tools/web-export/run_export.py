@@ -38,6 +38,8 @@ async def main():
         await pg.wait_for_timeout(5000)
         await pg.add_script_tag(content=read('examples/js/exporters/GLTFExporter.js'))
         await pg.add_script_tag(content=read('examples/js/utils/BufferGeometryUtils.js'))
+        await pg.add_script_tag(path=os.path.join(HERE, 'world', 'net.js'))
+        await pg.add_script_tag(path=os.path.join(HERE, 'world', 'world3d.js'))
         await pg.add_script_tag(path=os.path.join(HERE, 'city3d_core.js'))
         await pg.add_script_tag(path=os.path.join(HERE, 'city3d_cities.js'))
         await pg.add_script_tag(path=os.path.join(HERE, 'export.js'))
@@ -46,6 +48,8 @@ async def main():
     models, data, ui = os.path.join(OUT, 'Models'), os.path.join(OUT, 'Data'), os.path.join(OUT, 'UI')
     for d in (models, data, ui): os.makedirs(d, exist_ok=True)
     for k, v in res.items():
+        if k == 'network': json.dump(v, open(os.path.join(data, 'network.json'), 'w'), separators=(',', ':')); continue
+        if k == 'worldStats': print('world:', v); continue
         if k == 'cityStats':
             for ck, cv in v.items(): print('town', ck, {x: cv[x] for x in ('protos', 'instances', 'tris', 'windows')})
             continue

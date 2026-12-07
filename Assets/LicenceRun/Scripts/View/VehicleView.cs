@@ -68,9 +68,10 @@ namespace LicenceRun
             all.Add(this);
         }
 
-        public void SetPose(float x, float z, float h, float lean)
+        /// <summary>Position, heading, lean (motorcycles) and pitch (radians, + = nose up).</summary>
+        public void SetPose(float x, float y, float z, float h, float lean, float pitch)
         {
-            root.transform.SetPositionAndRotation(U.W(x, 0, z), Quaternion.Euler(0, -h * Mathf.Rad2Deg, -lean * Mathf.Rad2Deg));
+            root.transform.SetPositionAndRotation(U.W(x, y, z), Quaternion.Euler(-pitch * Mathf.Rad2Deg, -h * Mathf.Rad2Deg, -lean * Mathf.Rad2Deg));
         }
 
         public void SetBrake(bool on)

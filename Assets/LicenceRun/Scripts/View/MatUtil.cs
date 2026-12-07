@@ -17,6 +17,17 @@ namespace LicenceRun
             return m;
         }
 
+        /// <summary>A plain URP Lit material of one colour (from the LR_Lit template).</summary>
+        public static Material Lit(Color c)
+        {
+            var t = Template("LR_Lit");
+            var m = t != null ? new Material(t) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);
+            SetBase(m, c);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", .1f);
+            return m;
+        }
+
         public static Material MapColor(Color c)
         {
             var m = new Material(Shader.Find("LicenceRun/MapColor"));
