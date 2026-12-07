@@ -47,34 +47,48 @@ window.__export = async function(){
   world.children.forEach(o=>{ if(o.isInstancedMesh && !o.name) o.name='inst_'+(o.geometry.type||'g'); });
   const city=world.getObjectByName('city');
   (Array.isArray(city.material)?city.material:[city.material]).forEach((m,i)=>{ if(m.userData.photo){ m.name='LR_photo_'+i; m.emissiveIntensity=1; } else if(!m.name) m.name='LR_roof'; });
-  // 3D facades (city3d.js) replace the photo-on-box city: keep its brick texture, drop the mesh
+  // sidewalks: named so Unity can swap in each town's paving
+  world.traverse(o=>{ if(o.isMesh && o.geometry && o.geometry.type==='ExtrudeGeometry' && !Array.isArray(o.material)) o.material.name='LR_sidewalk'; });
   const brickTex = city.material[city.material.length - 2].map;
-  const city3d = window.LR_buildCity3D(window.__cityB, brickTex);
-  out.cityStats = city3d.userData.stats;
+  // trees and lamps (instanced) are obstacles for street furniture
+  const obst=[]; { const m4o=new THREE.Matrix4(), po=new THREE.Vector3(); world.children.forEach(o=>{ if(o.isInstancedMesh) for(let i=0;i<o.count;i++){ o.getMatrixAt(i,m4o); po.setFromMatrixPosition(m4o); if(po.x>-20&&po.x<420&&po.z>-20&&po.z<420) obst.push([po.x,po.z]); } }); }
   const wc = world.clone(true);
-  wc.remove(wc.getObjectByName('city'));
-  wc.add(city3d);
+  wc.remove(wc.getObjectByName('city'));   // buildings now come from the per-town models below
   // materials are shared by clone (ok). keep glows visible for export
   wc.traverse(o=>{ o.visible=true; });
   // instanced meshes -> one prototype mesh + transform list (rebuilt in Unity)
-  const inst={}, protoGeo={}; let pk=0; const ims=[]; wc.traverse(o=>{ if(o.isInstancedMesh) ims.push(o); });
-  const m4=new THREE.Matrix4(), p=new THREE.Vector3(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), eu=new THREE.Euler();
-  for(const im of ims){
-    const name='proto_'+(im.name||'inst')+'_'+(pk++);
-    const list=[];
-    for(let i=0;i<im.count;i++){ im.getMatrixAt(i,m4); m4.decompose(p,q,sc); eu.setFromQuaternion(q,'YXZ'); list.push([+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3),+eu.y.toFixed(4),+sc.x.toFixed(3),+sc.y.toFixed(3),+sc.z.toFixed(3)]); }
-    inst[name]=list;
-    { const g=im.geometry.index? im.geometry : im.geometry; const P=g.attributes.position, N=g.attributes.normal, UV=g.attributes.uv;
-      const r=(v,k)=>Math.round(v*k)/k; const geo={p:[],n:[],uv:[],i:[]};
-      for(let i=0;i<P.count;i++){ geo.p.push(r(P.getX(i),1e4),r(P.getY(i),1e4),r(P.getZ(i),1e4)); if(N) geo.n.push(r(N.getX(i),1e3),r(N.getY(i),1e3),r(N.getZ(i),1e3)); if(UV) geo.uv.push(r(UV.getX(i),1e4),r(UV.getY(i),1e4)); }
-      if(g.index){ for(let i=0;i<g.index.count;i++) geo.i.push(g.index.getX(i)); } else { for(let i=0;i<P.count;i++) geo.i.push(i); }
-      const grp = g.groups && g.groups.length ? g.groups.map(x=>[x.start,x.count,x.materialIndex]) : null; if(grp) geo.groups=grp;
-      if(g.userData && g.userData.wuv) geo.wuv=g.userData.wuv;
-      protoGeo[name]=geo; }
-    const mesh=new THREE.Mesh(im.geometry, im.material); mesh.name=name; im.parent.add(mesh); im.parent.remove(im);
-  }
+  let pk=0;
+  const toProtos = root => {
+    const inst={}, protoGeo={}; const ims=[]; root.traverse(o=>{ if(o.isInstancedMesh) ims.push(o); });
+    const m4=new THREE.Matrix4(), p=new THREE.Vector3(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), eu=new THREE.Euler();
+    for(const im of ims){
+      const name='proto_'+(im.name||'inst')+'_'+(pk++);
+      const list=[];
+      for(let i=0;i<im.count;i++){ im.getMatrixAt(i,m4); m4.decompose(p,q,sc); eu.setFromQuaternion(q,'YXZ'); list.push([+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3),+eu.y.toFixed(4),+sc.x.toFixed(3),+sc.y.toFixed(3),+sc.z.toFixed(3)]); }
+      inst[name]=list;
+      { const g=im.geometry; const P=g.attributes.position, N=g.attributes.normal, UV=g.attributes.uv;
+        const r=(v,k)=>Math.round(v*k)/k; const geo={p:[],n:[],uv:[],i:[]};
+        for(let i=0;i<P.count;i++){ geo.p.push(r(P.getX(i),1e4),r(P.getY(i),1e4),r(P.getZ(i),1e4)); if(N) geo.n.push(r(N.getX(i),1e3),r(N.getY(i),1e3),r(N.getZ(i),1e3)); if(UV) geo.uv.push(r(UV.getX(i),1e4),r(UV.getY(i),1e4)); }
+        if(g.index){ for(let i=0;i<g.index.count;i++) geo.i.push(g.index.getX(i)); } else { for(let i=0;i<P.count;i++) geo.i.push(i); }
+        const grp = g.groups && g.groups.length ? g.groups.map(x=>[x.start,x.count,x.materialIndex]) : null; if(grp) geo.groups=grp;
+        if(g.userData && g.userData.wuv) geo.wuv=g.userData.wuv;
+        protoGeo[name]=geo; }
+      const mesh=new THREE.Mesh(im.geometry, im.material); mesh.name=name; im.parent.add(mesh); im.parent.remove(im);
+    }
+    return {inst, protoGeo};
+  };
+  const {inst, protoGeo} = toProtos(wc);
   out.instances=inst; out.protoGeo=protoGeo;
   out.world = b64(await toGLB(wc));
+  // ---------- towns: New York, Berlin, Paris, Sofia ----------
+  out.cityStats = {};
+  for(const key of ['ny','berlin','paris','sofia']){
+    const g = window.LR3D.buildCity(key, window.__cityB, brickTex, obst);
+    out.cityStats[key] = g.userData.stats;
+    const r = toProtos(g);
+    out['city_'+key] = b64(await toGLB(g));
+    out['cityData_'+key] = {geo: r.protoGeo, inst: r.inst};
+  }
   // ---------- signs per country ----------
   for(const cc of ['de','fr','bg']){
     L.S.cc=cc; L.buildSigns();

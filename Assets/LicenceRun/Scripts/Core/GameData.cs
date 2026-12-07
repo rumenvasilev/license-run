@@ -103,9 +103,22 @@ namespace LicenceRun
             return ColorUtility.TryParseHtmlString(s, out c) ? c : Color.white;
         }
 
+        // menu texts added with the per-country towns (not in the web version's data.json)
+        static readonly Dictionary<string, string[]> extraText = new Dictionary<string, string[]>
+        {   //                 en            de            fr            bg
+            { "townStyle", new[] { "Town",     "Stadt",    "Ville",    "Град" } },
+            { "auto",      new[] { "Auto",     "Auto",     "Auto",     "Авто" } },
+            { "ny",        new[] { "New York", "New York", "New York", "Ню Йорк" } },
+            { "berlin",    new[] { "Berlin",   "Berlin",   "Berlin",   "Берлин" } },
+            { "paris",     new[] { "Paris",    "Paris",    "Paris",    "Париж" } },
+            { "sofia",     new[] { "Sofia",    "Sofia",    "Sofia",    "София" } },
+        };
+
         public static string Text(string lang, string key)
         {
             object o;
+            string[] ex;
+            if (extraText.TryGetValue(key, out ex)) return ex[lang == "de" ? 1 : lang == "fr" ? 2 : lang == "bg" ? 3 : 0];
             var tl = MiniJson.Obj(T.TryGetValue(lang, out o) ? o : null);
             if (tl != null && tl.TryGetValue(key, out o) && o != null) return (string)o;
             var en = MiniJson.Obj(T["en"]);

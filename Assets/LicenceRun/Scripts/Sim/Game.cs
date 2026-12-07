@@ -67,6 +67,7 @@ namespace LicenceRun
             ui.SetMapTexture(map.rt);
             world.BuildSigns(S.cc);
             map.SetLights(world.LightHeads);
+            world.BuildCity(S.CityKey);
             SetTime();
             SpawnAI();
             ui.ShowMenu(true);
@@ -171,6 +172,12 @@ namespace LicenceRun
         {
             world.BuildSigns(S.cc);
             map.SetLights(world.LightHeads);
+            world.BuildCity(S.CityKey);
+        }
+
+        public void OnTownChanged()
+        {
+            world.BuildCity(S.CityKey);
         }
 
         // ---------- game flow ----------
@@ -183,6 +190,7 @@ namespace LicenceRun
             Road.conflictCache.Clear();
             world.BuildSigns(S.cc);
             map.SetLights(world.LightHeads);
+            world.BuildCity(S.CityKey);
             SetTime();
             P.ok = false;
             PickStart();

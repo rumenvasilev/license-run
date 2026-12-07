@@ -16,7 +16,8 @@ Poly Haven (https://polyhaven.com), CC0 1.0 (public domain)
   - potsdamer_platz HDRI (day sky), hansaplatz HDRI (night sky)
   - tree_small_02 bark and leaf scans (street and country trees)
 
-Wikimedia Commons building photos (cropped and resized for the facades):
+Wikimedia Commons building photos, used as modelling references for the New York
+town (kept in tools/web-export/source-images/facades; not shipped in the game):
   - "229 W 14th St, Chelsea" by James Russiello, public domain
     https://commons.wikimedia.org/wiki/File:20110204.083.NYC.Midtown.Chelsea.229W14thSt.OurLadyofGuadalupeCh.c.1850.fd.1921.GustaveESteinback.Taken_by_James_Russiello.jpg
   - "4 - 8 West 28th Street" by Beyond My Ken, CC BY-SA 4.0
@@ -30,8 +31,8 @@ Wikimedia Commons building photos (cropped and resized for the facades):
   - "Fort Greene Brooklyn NY ... building facade" by Tomwsulcer, CC0
     https://commons.wikimedia.org/wiki/File:Fort_Greene_Brooklyn_NY_assorted_photos_near_Fulton_Street_1_building_facade.jpg
 
-The cropped facade images derived from CC BY-SA photos are shared under the
-same CC BY-SA licence as their originals.
+Copies of these photos in the repository keep their original licences
+(CC BY-SA photos remain under CC BY-SA).
 
 Fonts:
   - Exo 2 by Natanael Gama and the Exo 2 project authors, SIL Open Font License 1.1

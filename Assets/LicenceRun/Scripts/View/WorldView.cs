@@ -16,6 +16,14 @@ namespace LicenceRun
         readonly List<Material> photoMats = new List<Material>();
         // window glass and shop interiors that glow at night (materials named LR_lit*), with their night colour
         readonly Dictionary<Material, Color> litMats = new Dictionary<Material, Color>();
+        // the town (buildings + street furniture) is loaded per city: Models/city_<key> + Data/city_<key>
+        GameObject cityRoot;
+        string cityKey;
+        readonly List<Mesh> cityMeshes = new List<Mesh>();
+        readonly List<Material> cityLit = new List<Material>();
+        readonly List<KeyValuePair<Renderer, int>> sidewalks = new List<KeyValuePair<Renderer, int>>();
+        Material sidewalkOrig;
+        bool nightNow;
         readonly List<GameObject> lampGlows = new List<GameObject>();
         readonly Dictionary<int, Material[]> discs = new Dictionary<int, Material[]>();
         readonly List<KeyValuePair<Node, int>> lightHeads = new List<KeyValuePair<Node, int>>();
@@ -41,6 +49,7 @@ namespace LicenceRun
                     var m = ms[i];
                     if (MatUtil.Named(m, "LR_lampHead")) { ms[i] = lampMat; changed = true; }
                     else if (MatUtil.Named(m, "LR_glow")) { ms[i] = glowMat; changed = true; }
+                    else if (MatUtil.Named(m, "LR_sidewalk")) { sidewalks.Add(new KeyValuePair<Renderer, int>(r, i)); sidewalkOrig = m; }
                     else if (MatUtil.Named(m, "LR_lit"))
                     {
                         if (!litMats.ContainsKey(m)) litMats[m] = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.white;
@@ -60,18 +69,60 @@ namespace LicenceRun
                 }
                 if (changed) r.sharedMaterials = ms;
             }
-            BuildInstances();
+            BuildInstances(worldRoot, MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/protogeo").text)),
+                MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/instances").text)), null);
             foreach (var t in new[] { "car", "van", "truck", "bus", "moto" }) vehPrefabs[t] = Resources.Load<GameObject>("Models/veh_" + t);
             pedPrefab = Resources.Load<GameObject>("Models/ped");
         }
 
-        // ---------- instanced props (road markings, lamps, trees) ----------
-        void BuildInstances()
+        // ---------- town: buildings and street furniture for one city ----------
+        public string CityKey { get { return cityKey; } }
+
+        public void BuildCity(string key)
         {
-            var geo = MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/protogeo").text));
-            var inst = MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/instances").text));
+            if (key == cityKey && cityRoot != null) return;
+            if (cityRoot != null) Object.Destroy(cityRoot);
+            foreach (var m in cityMeshes) if (m != null) Object.Destroy(m);
+            cityMeshes.Clear();
+            foreach (var m in cityLit) litMats.Remove(m);
+            cityLit.Clear();
+            cityKey = key;
+            var prefab = Resources.Load<GameObject>("Models/city_" + key);
+            var dataAsset = Resources.Load<TextAsset>("Data/city_" + key);
+            if (prefab == null || dataAsset == null) { Debug.LogWarning("Licence Run: no town data for " + key); cityRoot = null; return; }
+            cityRoot = Object.Instantiate(prefab);
+            cityRoot.name = "Town_" + key;
+            MatUtil.ConvertTree(cityRoot);
+            Material paving = null;
+            foreach (var r in cityRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.gameObject.name.StartsWith("LR_paving", System.StringComparison.Ordinal) || (r.transform.parent != null && r.transform.parent.name.StartsWith("LR_paving", System.StringComparison.Ordinal)))
+                { paving = r.sharedMaterial; r.gameObject.SetActive(false); continue; }
+                foreach (var m in r.sharedMaterials)
+                    if (MatUtil.Named(m, "LR_lit") && !litMats.ContainsKey(m))
+                    {
+                        litMats[m] = m.HasProperty("_EmissionColor") ? m.GetColor("_EmissionColor") : Color.white;
+                        cityLit.Add(m);
+                    }
+            }
+            // each town has its own sidewalk paving
+            foreach (var kv in sidewalks)
+            {
+                var ms = kv.Key.sharedMaterials;
+                ms[kv.Value] = paving != null ? paving : sidewalkOrig;
+                kv.Key.sharedMaterials = ms;
+            }
+            var data = MiniJson.Obj(MiniJson.Parse(dataAsset.text));
+            BuildInstances(cityRoot, MiniJson.Obj(data["geo"]), MiniJson.Obj(data["inst"]), cityMeshes);
+            SetNight(nightNow);
+            Resources.UnloadUnusedAssets();
+        }
+
+        // ---------- instanced props (road markings, lamps, trees, facade parts) ----------
+        void BuildInstances(GameObject root, Dictionary<string, object> geo, Dictionary<string, object> inst, List<Mesh> made)
+        {
             var protos = new List<Transform>();
-            foreach (var t in worldRoot.GetComponentsInChildren<Transform>(true))
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
                 if (t.name.StartsWith("proto_", System.StringComparison.Ordinal)) protos.Add(t);
             foreach (var pt in protos)
             {
@@ -85,7 +136,7 @@ namespace LicenceRun
                 var g = MiniJson.Obj(geo[match]);
                 var list = MiniJson.Arr(inst[match]);
                 var parent = new GameObject(match).transform;
-                parent.SetParent(worldRoot.transform, false);
+                parent.SetParent(root.transform, false);
                 bool isGlow = mats.Length > 0 && mats[0] == glowMat;
                 foreach (var mesh in Combine(g, list))
                 {
@@ -98,17 +149,20 @@ namespace LicenceRun
                     // facade trim, glass and doors are too small to need shadows of their own
                     else if (NoShadow(match)) mr.shadowCastingMode = ShadowCastingMode.Off;
                     mesh.UploadMeshData(true); // GPU copy only: the facades are large
+                    if (made != null) made.Add(mesh);
                 }
                 if (isGlow) lampGlows.Add(parent.gameObject);
                 Object.Destroy(pt.gameObject);
             }
         }
 
+        // small facade and street parts: no shadows of their own (names: proto_c_<city>_<kind>_...)
+        static readonly string[] noShadowKinds = { "frame", "glass", "glassLit", "glassE", "shopGlass", "dress", "door", "bracket", "rail", "grooves", "shutter", "acUnit", "dish", "potelet", "bollard", "globe", "pLogBack", "cafeChair", "cafeTable" };
         static bool NoShadow(string proto)
         {
-            foreach (var p in new[] { "proto_f_frame", "proto_f_glass", "proto_f_shopGlass", "proto_f_dress", "proto_f_door", "proto_f_bracket" })
-                if (proto.StartsWith(p, System.StringComparison.Ordinal)) return true;
-            return false;
+            if (!proto.StartsWith("proto_c_", System.StringComparison.Ordinal)) return false;
+            var parts = proto.Split('_');
+            return parts.Length > 3 && System.Array.IndexOf(noShadowKinds, parts[3]) >= 0;
         }
 
         static IEnumerable<Mesh> Combine(Dictionary<string, object> g, List<object> list)
@@ -221,6 +275,7 @@ namespace LicenceRun
         {
             foreach (var g in lampGlows) g.SetActive(n);
             lampMat.SetColor("_Color", n ? GameData.Hex(0xffd7a0) : GameData.Hex(0x9a9a9a));
+            nightNow = n;
             foreach (var kv in litMats) MatUtil.SetEmission(kv.Key, n ? kv.Value : Color.black);
             foreach (var m in photoMats)
             {

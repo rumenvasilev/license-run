@@ -94,6 +94,7 @@ namespace LicenceRun
             Seg(row, "mode", "mode", new[] { "exam", "practice" }, null, false, null);
             Seg(row, "time", "time", new[] { "night", "day" }, null, false, () => game.SetTime());
             Seg(col, "route", "route", new[] { "mix", "town", "country", "mw", "full" }, null, false, null, true);
+            Seg(col, "townStyle", "town", new[] { "auto", "ny", "berlin", "paris", "sofia" }, null, false, () => game.OnTownChanged(), true);
 
             var go = UIKit.Btn(col, "", UIKit.Amb, GameData.Hex(0x1a0d00), 24, () => game.StartGame(), UIKit.fontBoldItalic);
             UIKit.LE(go, 260, 58, -1, 58, 0);
@@ -126,13 +127,9 @@ namespace LicenceRun
 
         static string CreditsText()
         {
-            return "Building photos (Wikimedia Commons, cropped):\n" +
-                   "• 229 W 14th St, Chelsea — James Russiello, public domain\n" +
-                   "• 4–8 West 28th Street — Beyond My Ken, CC BY-SA 4.0\n" +
-                   "• 13–15 West 9th Street — Spencer Means, CC BY-SA 2.0\n" +
-                   "• 502–504 Broadway, SoHo — Beyond My Ken, CC BY-SA 4.0\n" +
-                   "• 28 Greene St — Frank Schulenburg, CC BY-SA 4.0\n" +
-                   "• Fort Greene, Brooklyn — Tomwsulcer, CC0\n" +
+            return "Towns: modelled in code. The New York streets follow photos from\n" +
+                   "Wikimedia Commons by James Russiello (public domain), Beyond My Ken (CC BY-SA 4.0),\n" +
+                   "Spencer Means (CC BY-SA 2.0), Frank Schulenburg (CC BY-SA 4.0) and Tomwsulcer (CC0)\n" +
                    "Textures, skies, bark and leaf scans — Poly Haven (CC0)\n" +
                    "Exo 2 font — SIL Open Font License 1.1\n" +
                    "Full list with links: NOTICE file in the repository.";

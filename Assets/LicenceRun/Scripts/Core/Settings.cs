@@ -6,7 +6,7 @@ namespace LicenceRun
     /// <summary>Menu choices, saved between sessions.</summary>
     public static class S
     {
-        public static string cc = "de", lang = "en", cls = "B", mode = "exam", time = "night", route = "mix";
+        public static string cc = "de", lang = "en", cls = "B", mode = "exam", time = "night", route = "mix", town = "auto";
 
         public static void Load()
         {
@@ -18,6 +18,7 @@ namespace LicenceRun
                 mode = PlayerPrefs.GetString("lr.mode", mode);
                 time = PlayerPrefs.GetString("lr.time", time);
                 route = PlayerPrefs.GetString("lr.route", route);
+                town = PlayerPrefs.GetString("lr.town", town);
             }
             else
             {
@@ -38,6 +39,7 @@ namespace LicenceRun
             PlayerPrefs.SetString("lr.mode", mode);
             PlayerPrefs.SetString("lr.time", time);
             PlayerPrefs.SetString("lr.route", route);
+            PlayerPrefs.SetString("lr.town", town);
             PlayerPrefs.Save();
         }
 
@@ -50,6 +52,7 @@ namespace LicenceRun
                 case "cls": return cls;
                 case "mode": return mode;
                 case "time": return time;
+                case "town": return town;
                 default: return route;
             }
         }
@@ -63,12 +66,15 @@ namespace LicenceRun
                 case "cls": cls = v; break;
                 case "mode": mode = v; break;
                 case "time": time = v; break;
+                case "town": town = v; break;
                 default: route = v; break;
             }
             Save();
         }
 
         public static bool Night { get { return time == "night"; } }
+        /// <summary>The town to drive in: chosen in the menu, or by the country rules (auto).</summary>
+        public static string CityKey { get { return town != "auto" ? town : cc == "fr" ? "paris" : cc == "bg" ? "sofia" : "berlin"; } }
         public static Country Co { get { return GameData.CO[cc]; } }
 
         public static string t(string key) { return GameData.Text(lang, key); }
