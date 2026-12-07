@@ -1,0 +1,103 @@
+// Runs inside the web game page (Licence Run) to export meshes for Unity.
+window.__export = async function(){
+  const L = window.__lr, THREE = window.THREE;
+  const scene = L.scene;
+  const out = {};
+  const exp = new THREE.GLTFExporter();
+  const toGLB = obj => new Promise(res => exp.parse(obj, r => res(r), {binary:true, embedImages:true, maxTextureSize:2048, onlyVisible:false}));
+  const b64 = buf => { let s=''; const u=new Uint8Array(buf); for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); };
+  const merge = gs => THREE.BufferGeometryUtils.mergeBufferGeometries(gs);
+  // bake instanced meshes into plain meshes
+  function bakeInstanced(root){
+    const list=[]; root.traverse(o=>{ if(o.isInstancedMesh) list.push(o); });
+    for(const im of list){
+      const geos=[]; const m=new THREE.Matrix4();
+      for(let i=0;i<im.count;i++){ im.getMatrixAt(i,m); const g=im.geometry.clone(); g.applyMatrix4(m); geos.push(g); }
+      const CH=4000; const parent=im.parent; let k=0;
+      for(let s=0;s<geos.length;s+=CH){
+        const g=merge(geos.slice(s,s+CH)); if(!g) continue;
+        const mesh=new THREE.Mesh(g, im.material); mesh.name=(im.name||'inst')+'_'+(k++); parent.add(mesh);
+      }
+      parent.remove(im);
+    }
+  }
+  function spritesToPlaceholders(root, nameOf){
+    const list=[]; root.traverse(o=>{ if(o.isSprite) list.push(o); });
+    for(const sp of list){ const p=new THREE.Object3D(); p.name=nameOf(sp); p.position.copy(sp.position); p.scale.copy(sp.scale); sp.parent.add(p); sp.parent.remove(sp); }
+  }
+  // ---------- world ----------
+  const world = scene.children.find(o=>o.isGroup && o.children.some(c=>c.name==='city'));
+  // name things
+  world.traverse(o=>{
+    if(!o.isMesh) return;
+    const ms=Array.isArray(o.material)?o.material:[o.material];
+    for(const m of ms){
+      if(!m.name){
+        if(m.map && m.map.image && m.map.image.width===128 && m.blending===THREE.AdditiveBlending) m.name='LR_glow';
+      }
+    }
+  });
+  const lampHeads=[]; world.children.forEach(o=>{ if(o.isInstancedMesh && o.geometry.type==='BoxGeometry' && o.geometry.parameters.width===.6) { o.name='lampHeads'; o.material.name='LR_lampHead'; } });
+  world.children.forEach(o=>{ if(o.isInstancedMesh && o.material.name==='LR_glow') o.name='lampGlows'; });
+  world.children.forEach(o=>{ const m=o.material; if(o.isInstancedMesh && m && m.map && m.alphaTest>0) o.name='treeLeaves'; });
+  world.children.forEach(o=>{ if(o.isInstancedMesh && !o.name) o.name='inst_'+(o.geometry.type||'g'); });
+  const city=world.getObjectByName('city');
+  (Array.isArray(city.material)?city.material:[city.material]).forEach((m,i)=>{ if(m.userData.photo){ m.name='LR_photo_'+i; m.emissiveIntensity=1; } else if(!m.name) m.name='LR_roof'; });
+  const wc = world.clone(true);
+  // materials are shared by clone (ok). keep glows visible for export
+  wc.traverse(o=>{ o.visible=true; });
+  // instanced meshes -> one prototype mesh + transform list (rebuilt in Unity)
+  const inst={}, protoGeo={}; let pk=0; const ims=[]; wc.traverse(o=>{ if(o.isInstancedMesh) ims.push(o); });
+  const m4=new THREE.Matrix4(), p=new THREE.Vector3(), q=new THREE.Quaternion(), sc=new THREE.Vector3(), eu=new THREE.Euler();
+  for(const im of ims){
+    const name='proto_'+(im.name||'inst')+'_'+(pk++);
+    const list=[];
+    for(let i=0;i<im.count;i++){ im.getMatrixAt(i,m4); m4.decompose(p,q,sc); eu.setFromQuaternion(q,'YXZ'); list.push([+p.x.toFixed(3),+p.y.toFixed(3),+p.z.toFixed(3),+eu.y.toFixed(4),+sc.x.toFixed(3),+sc.y.toFixed(3),+sc.z.toFixed(3)]); }
+    inst[name]=list;
+    { const g=im.geometry.index? im.geometry : im.geometry; const P=g.attributes.position, N=g.attributes.normal, UV=g.attributes.uv;
+      const r=(v,k)=>Math.round(v*k)/k; const geo={p:[],n:[],uv:[],i:[]};
+      for(let i=0;i<P.count;i++){ geo.p.push(r(P.getX(i),1e4),r(P.getY(i),1e4),r(P.getZ(i),1e4)); if(N) geo.n.push(r(N.getX(i),1e3),r(N.getY(i),1e3),r(N.getZ(i),1e3)); if(UV) geo.uv.push(r(UV.getX(i),1e4),r(UV.getY(i),1e4)); }
+      if(g.index){ for(let i=0;i<g.index.count;i++) geo.i.push(g.index.getX(i)); } else { for(let i=0;i<P.count;i++) geo.i.push(i); }
+      const grp = g.groups && g.groups.length ? g.groups.map(x=>[x.start,x.count,x.materialIndex]) : null; if(grp) geo.groups=grp;
+      protoGeo[name]=geo; }
+    const mesh=new THREE.Mesh(im.geometry, im.material); mesh.name=name; im.parent.add(mesh); im.parent.remove(im);
+  }
+  out.instances=inst; out.protoGeo=protoGeo;
+  out.world = b64(await toGLB(wc));
+  // ---------- signs per country ----------
+  for(const cc of ['de','fr','bg']){
+    L.S.cc=cc; L.buildSigns();
+    const sg = scene.children[scene.children.length-1];
+    sg.traverse(o=>{
+      if(o.isMesh && o.geometry.type==='CircleGeometry'){ }
+    });
+    // name light discs from lightHeads via material identity
+    const lh = L.lightHeads;
+    for(const h of lh) h.lm.forEach((m,k)=>{ m.name=`LRL_${h.n.id}_${h.d}_${k}`; });
+    sg.traverse(o=>{ if(o.isMesh && o.material && /^LRL_/.test(o.material.name)) o.name=o.material.name; });
+    L.linearize(sg);
+    out['signs_'+cc] = b64(await toGLB(sg));
+  }
+  // ---------- vehicles ----------
+  const meta={};
+  for(const type of ['car','van','truck','bus','moto']){
+    const m=L.vehMesh(type,0xff00ff);
+    m.tail.name='LR_tail'; m.iL.name='LR_indL'; m.iR.name='LR_indR';
+    m.g.traverse(o=>{ if(o.isMesh){ const ms=Array.isArray(o.material)?o.material:[o.material]; for(const mt of ms){ if(mt.color && mt.color.r===1 && mt.color.g===0 && mt.color.b===1){ mt.name='LR_paint'; } } } });
+    spritesToPlaceholders(m.g, sp=> sp.material===m.tailGlow ? 'LRG_tail' : 'LRG_head');
+    m.g.traverse(o=>{ o.visible=true; });
+    meta[type]={L:m.L,W:m.W};
+    out['veh_'+type]=b64(await toGLB(m.g));
+  }
+  out.vehMeta = meta;
+  // ---------- pedestrian ----------
+  const pedG = scene.children.find(o=>o.isGroup && o.children.length===20 && o.children[0].children.length===3);
+  const ped = pedG.children[0].clone(true); ped.visible=true; ped.position.set(0,0,0); ped.rotation.set(0,0,0);
+  ped.children[0].material = ped.children[0].material.clone(); ped.children[0].material.name='LR_pedShirt';
+  out.ped = b64(await toGLB(ped));
+  // ---------- textures ----------
+  const glowMat = world.children.find(o=>o.name==='lampGlows').material;
+  out.glowTex = glowMat.map.image.toDataURL('image/png');
+  out.data = L.data;
+  return out;
+};

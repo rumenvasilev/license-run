@@ -763,5 +763,5 @@ function frame(now){requestAnimationFrame(frame);let dt=Math.min(.05,(now-last)/
  audioTick();
  updateLights();renderer.render(scene,camera)}
 requestAnimationFrame(frame);
-window.__lr={vehMesh,scene,camera,renderer,P,AI,nodes,edges,S,G,step,classify,mustYield,conflict,lightState,bez,bezAt,laneLat,armOf,turnOf,limitFor,cBlocked,crossings,get simT(){return simT},set simT(v){simT=v},start:startGame,fault,get model(){return model},get route(){return route},get log(){return log},get gain(){return engG?engG.gain.value:null},endExam,get state(){return state},keys};
+window.__lr={data:{T,F,SEV,FRCAT,CATS,CATN,SCORE,CO,SPEC,PAL},lightHeads,buildSigns,linearize,get signGroup(){return signGroup},vehMesh,scene,camera,renderer,P,AI,nodes,edges,S,G,step,classify,mustYield,conflict,lightState,bez,bezAt,laneLat,armOf,turnOf,limitFor,cBlocked,crossings,get simT(){return simT},set simT(v){simT=v},start:startGame,fault,get model(){return model},get route(){return route},get log(){return log},get gain(){return engG?engG.gain.value:null},endExam,get state(){return state},keys};
 }

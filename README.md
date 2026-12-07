@@ -1,8 +1,8 @@
 # Licence Run
 
-A driving-exam game that runs in your browser. Drive a car, motorcycle, truck or bus through a photo-textured New York–style town, out on country roads and onto the motorway. An examiner marks every move by the practical-exam rules of **Germany, France or Bulgaria**.
+A driving-exam game built in **Unity 6.3 LTS (URP)** for the web. Drive a car, motorcycle, truck or bus through a New York–style town, out on country roads and onto the motorway. An examiner marks every move by the practical-exam rules of **Germany, France or Bulgaria**.
 
-**▶ Play it now: https://rumenvasilev.github.io/license-run/**
+**▶ Play it: https://rumenvasilev.github.io/license-run/** (once the first CI build has deployed)
 
 ![Driving through town by day](docs/screenshots/city-day.jpg)
 
@@ -11,84 +11,88 @@ A driving-exam game that runs in your browser. Drive a car, motorcycle, truck or
 | ![Main menu](docs/screenshots/menu.jpg) | ![Town at night](docs/screenshots/city-night.jpg) |
 | ![Truck on a country road](docs/screenshots/country-road.jpg) | ![Motorway at night](docs/screenshots/motorway-night.jpg) |
 
+*Screenshots are from the original browser version. The Unity version uses the same town, vehicles and rules.*
+
 > Training game, not an official exam. The rules are simplified, so check your official handbook.
 
 ## Features
 
 - **Three rule sets:** Germany, France and Bulgaria. Each has its own speed limits, fault severities and pass/fail scoring:
-  - Germany: fault points
+  - Germany: fault points (simplified)
   - France: the 31-point grid
   - Bulgaria: the 1 / 3 / 10-point method
 - **Four UI languages:** English, Deutsch, Français and Български. The language is chosen separately from the country.
-- **Four licence classes:** motorcycle (A), car (B), truck (C) and bus (D). Each has its own handling and limits.
+- **Four licence classes:** motorcycle (A), car (B), truck (C) and bus (D), each with its own handling and limits.
 - **Exam and Practice modes.** Exam ends the test on a fail. Practice shows each fault and keeps going.
-- **Route choice:**
-  - City, with traffic lights and STOP junctions
-  - Country, a loop with curves and a T-junction
-  - Motorway
-  - Full exam (all of the above)
-  - Surprise
-  Every drive starts on a random street.
-- **What the examiner checks:**
-  - traffic lights and amber
-  - STOP and give-way signs
-  - right-before-left
-  - turning left against oncoming traffic
-  - indicators
-  - lane discipline
-  - following distance
-  - speed limits and speed zones
-  - pedestrian crossings
-  - kerbs
-  - seat belt
-  - collisions
-- **Living traffic:** AI cars, vans, trucks, buses and motorbikes, plus pedestrians.
-- **Day and night,** with real HDR skies, photo-textured roads and pavements, building fronts from New York street photos, and trees made from scanned bark and leaves.
-- **Controls:** keyboard, gamepad and touch.
+- **Routes:** City (traffic lights and STOP junctions), Country (curves and a T-junction), Motorway, Full exam, or Surprise. Every drive starts on a random street.
+- **What the examiner checks:** lights and amber, STOP and give-way, right-before-left, left turns against oncoming traffic, indicators, lane discipline, following distance, speed limits and zones, pedestrian crossings, kerbs, seat belt and collisions.
+- **Living traffic:** AI cars, vans, trucks, buses and motorbikes with car-following and junction rules, plus pedestrians.
+- **Day and night** with HDR skies, photo-textured roads and pavements, building fronts from New York street photos, and trees made from scanned bark and leaves.
+- **Controls:** keyboard, gamepad and on-screen touch buttons.
 
 ## Controls
 
-| Key | Action |
-|---|---|
-| W / ↑ | Throttle |
-| S / ↓ | Brake, then reverse when stopped |
-| A / D, ← / → | Steer |
-| Space | Hard brake |
-| Q / E | Left / right indicator |
-| B | Seat belt |
-| C | Change camera |
-| M | Full map |
-| N | Sound on/off |
-| Esc / P | Pause |
+| Key | Gamepad | Action |
+|---|---|---|
+| W / ↑ | RT | Throttle |
+| S / ↓ | LT | Brake, then reverse when stopped |
+| A / D, ← / → | Left stick | Steer |
+| Space | | Hard brake |
+| Q / E | LB / RB | Left / right indicator |
+| B | X | Seat belt |
+| C | Y | Change camera |
+| M | | Full map |
+| N | | Sound on/off |
+| Esc / P | Start | Pause |
 
-## Run locally
+## Open the project
 
-It's a static site with no build step. Open `index.html` in a browser, or serve the folder:
+1. Install **Unity 6000.3.30f1** (Unity 6.3 LTS) with **WebGL Build Support** from Unity Hub.
+2. Open this folder as a project. Packages (URP, UGUI, glTFast) resolve automatically.
+3. On first open, `Assets/LicenceRun/Editor/ProjectSetup.cs` creates the URP pipeline asset (`Assets/Settings`), the main scene (`Assets/Scenes/Main.unity`) and import settings, then re-imports the glTF models for URP. You can run it again from **Licence Run → Run project setup**.
+4. Open `Assets/Scenes/Main.unity` and press Play. The game builds its whole world, UI and lighting from code at start-up.
 
-```sh
-python3 -m http.server 8000
-# then open http://localhost:8000
-```
+Build locally with **Licence Run → Build WebGL** (output in `Builds/WebGL`).
 
-three.js r128 and the Exo 2 font load from public CDNs, so the first load needs an internet connection.
+## CI and GitHub Pages
+
+`.github/workflows/build-deploy.yml` builds the WebGL player with [GameCI](https://game.ci) on every push to `main` and deploys it to GitHub Pages. All actions are pinned to commit SHAs.
+
+One-time setup:
+
+1. **Unity licence secrets** (Settings → Secrets and variables → Actions): `UNITY_EMAIL`, `UNITY_PASSWORD` and `UNITY_LICENSE` (the contents of your `.ulf` licence file). See GameCI's [activation guide](https://game.ci/docs/github/activation).
+2. **Pages:** Settings → Pages → Build and deployment → Source → **GitHub Actions**.
 
 ## Project layout
 
 ```
-index.html               page, styles and menu markup
-js/game.js               game code: rules engine, traffic, physics, rendering
-js/assets.js             embedded textures, HDR skies and facade photos (generated, about 7.8 MB)
-assets/                  source images used to generate js/assets.js
-docs/screenshots/        images for this README
-.github/workflows/       GitHub Pages deployment
+Assets/LicenceRun/Scripts/   game code (C#)
+  Core/    rules data, settings, road network, right-of-way, drivable surface
+  Sim/     game loop, AI traffic, pedestrians, player physics, examiner, scoring, audio, input
+  View/    world loading, vehicles, signs, traffic lights, day/night
+  UI/      menu, HUD, minimap, dialogs (UGUI built in code)
+Assets/LicenceRun/Editor/    project setup and the WebGL build method
+Assets/Resources/            models (glTF), data (JSON), shaders, fonts, UI sprites, HDR skies
+tools/web-export/            the original web version and the scripts that exported the models and data
+docs/screenshots/            images for this README
 ```
 
-## Deployment
+## Re-exporting the models
 
-Every push to `main` deploys the site to GitHub Pages using `.github/workflows/pages.yml`. To turn it on for a new repository, go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
+The town, signs and vehicles were modelled in the original three.js version (`tools/web-export/web`). To regenerate the files in `Assets/Resources`:
+
+```sh
+cd tools/web-export
+npm pack three@0.128.0 && tar xzf three-0.128.0.tgz   # creates ./package
+pip install playwright pillow
+python run_export.py        # models, instance lists, rules data
+python ui_sprites.py        # UI sprites and arrows
+```
+
+Building placement and trees are randomised, so a new export changes the town layout. Models and the `instances.json` / `protogeo.json` files must come from the same export run.
 
 ## Licence
 
 The code is licensed under the [Apache License 2.0](LICENSE).
 
-The images have their own licences. The textures, skies and tree scans are CC0 from [Poly Haven](https://polyhaven.com). The building fronts are cropped from Wikimedia Commons photos that are public domain, CC0 or CC BY-SA. [NOTICE](NOTICE) lists every author, licence and source link, and the game menu has a *Photo credits* section with the same credits.
+The images, models' textures and font keep their own licences. The textures, skies and tree scans are CC0 from [Poly Haven](https://polyhaven.com). The building fronts are cropped from Wikimedia Commons photos that are public domain, CC0 or CC BY-SA. The Exo 2 font is under the SIL Open Font License. [NOTICE](NOTICE) lists every author, licence and source link, and the game menu has a *Photo credits* section.

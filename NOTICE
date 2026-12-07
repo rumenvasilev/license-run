@@ -1,11 +1,13 @@
 Licence Run
 Copyright 2026 Rumen Vasilev
 
-The source code (index.html, js/game.js) is licensed under the Apache License,
-Version 2.0 (see LICENSE).
+The source code (Assets/LicenceRun, Assets/Resources/Shaders, tools/) is licensed
+under the Apache License, Version 2.0 (see LICENSE).
 
-The image data in js/assets.js and the source images in assets/ are NOT covered
-by the Apache License. They keep their original licences:
+The images and textures in Assets/Resources (including those embedded in the .glb
+models), the image data in tools/web-export/web/js/assets.js and the source images
+in tools/web-export/source-images are NOT covered by the Apache License. They keep
+their original licences:
 
 Poly Haven (https://polyhaven.com), CC0 1.0 (public domain)
   - asphalt_02 (road surface)
@@ -31,6 +33,10 @@ Wikimedia Commons building photos (cropped and resized for the facades):
 The cropped facade images derived from CC BY-SA photos are shared under the
 same CC BY-SA licence as their originals.
 
-Runtime libraries loaded from CDNs (not included in this repository):
-  - three.js r128 (MIT) and its RGBELoader
-  - Exo 2 font via Google Fonts (SIL Open Font License 1.1)
+Fonts:
+  - Exo 2 by Natanael Gama and the Exo 2 project authors, SIL Open Font License 1.1
+    (static instances in Assets/Resources/Fonts; licence text in OFL-Exo2.txt)
+
+Third-party software used but not included in this repository:
+  - Unity engine and packages (URP, UGUI, glTFast) under the Unity Companion License
+  - three.js r128 (MIT), used only by the export tools and the original web version
