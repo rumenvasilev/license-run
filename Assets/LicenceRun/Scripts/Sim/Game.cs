@@ -57,7 +57,9 @@ namespace LicenceRun
             world.Build();
             BuildPeds();
             audioFx = new AudioFx();
-            audioFx.Build(gameObject);
+            // on the listener's object: the WebGL player applies distance roll-off even to 2D sources,
+            // and the game object sits at the world origin, hundreds of metres from the camera
+            audioFx.Build(cam.gameObject);
             ui = new GameUI(this);
             ui.Build();
             map = new MiniMap();

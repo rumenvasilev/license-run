@@ -35,7 +35,18 @@ namespace LicenceRun
             engine.loop = true;
             engine.volume = 0;
             engine.playOnAwake = false;
-            for (int i = 0; i < 4; i++) { var s = host.AddComponent<AudioSource>(); s.playOnAwake = false; beeps.Add(s); }
+            Flat(engine);
+            for (int i = 0; i < 4; i++) { var s = host.AddComponent<AudioSource>(); s.playOnAwake = false; Flat(s); beeps.Add(s); }
+        }
+
+        /// <summary>Non-positional, and no distance roll-off even where the platform ignores spatialBlend (WebGL).</summary>
+        static void Flat(AudioSource s)
+        {
+            s.spatialBlend = 0;
+            s.dopplerLevel = 0;
+            s.rolloffMode = AudioRolloffMode.Linear;
+            s.minDistance = 10000;
+            s.maxDistance = 10001;
         }
 
         public void Tick(bool live, float v, string cls, float dt)
