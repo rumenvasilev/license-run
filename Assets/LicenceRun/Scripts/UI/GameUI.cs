@@ -429,7 +429,7 @@ namespace LicenceRun
             {
                 var i = ins.Value;
                 if (i.d > 600 && i.type != "dest") i = new Instr { type = "follow", d = i.d };
-                string k = i.type + (i.d > 400 ? "" : Mathf.RoundToInt(i.d / 10).ToString());
+                string k = i.type + Mathf.RoundToInt(i.d / (i.d > 400 ? 100 : 10));
                 if (k != lastIns)
                 {
                     lastIns = k;

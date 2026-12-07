@@ -113,7 +113,7 @@ namespace LicenceRun
             vol.isGlobal = true;
             var prof = ScriptableObject.CreateInstance<VolumeProfile>();
             var tm = prof.Add<Tonemapping>(true);
-            tm.mode.Override(TonemappingMode.ACES);
+            tm.mode.Override(TonemappingMode.Neutral); // keeps the photo textures' hues (ACES pushes bright blues to purple)
             bloom = prof.Add<Bloom>(true);
             bloom.threshold.Override(1.1f);
             bloom.intensity.Override(.5f);

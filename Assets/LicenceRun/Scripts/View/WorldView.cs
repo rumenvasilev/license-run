@@ -28,6 +28,7 @@ namespace LicenceRun
             glowMat = MatUtil.Additive(glowTex, new Color(1f, .78f, .5f, 1f));
             worldRoot = Object.Instantiate(Resources.Load<GameObject>("Models/world"));
             worldRoot.name = "World";
+            MatUtil.ConvertTree(worldRoot);
             // material swaps for things that change between day and night
             foreach (var r in worldRoot.GetComponentsInChildren<Renderer>(true))
             {
@@ -146,6 +147,7 @@ namespace LicenceRun
             lightHeads.Clear();
             signsRoot = Object.Instantiate(Resources.Load<GameObject>("Models/signs_" + cc));
             signsRoot.name = "Signs_" + cc;
+            MatUtil.ConvertTree(signsRoot);
             foreach (var r in signsRoot.GetComponentsInChildren<Renderer>(true))
             {
                 string nm = r.gameObject.name;
@@ -208,6 +210,7 @@ namespace LicenceRun
         {
             var g = Object.Instantiate(pedPrefab);
             g.name = "Pedestrian";
+            MatUtil.ConvertTree(g);
             var col = pedColors[Random.Range(0, pedColors.Length)];
             foreach (var r in g.GetComponentsInChildren<Renderer>(true))
             {

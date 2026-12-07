@@ -23,6 +23,7 @@ namespace LicenceRun
         {
             root = Object.Instantiate(prefab);
             root.name = prefab.name;
+            MatUtil.ConvertTree(root);
             tailM = MatUtil.Unlit(TailOff);
             indLM = MatUtil.Unlit(IndOff);
             indRM = MatUtil.Unlit(IndOff);

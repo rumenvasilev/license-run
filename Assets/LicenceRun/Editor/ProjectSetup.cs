@@ -33,6 +33,7 @@ namespace LicenceRun.EditorTools
             Directory.CreateDirectory("Assets/Scenes");
             bool pipelineChanged = EnsureUrp();
             EnsureImports();
+            EnsureMaterials();
             EnsurePlayer();
             EnsureScene();
             if (pipelineChanged)
@@ -88,11 +89,16 @@ namespace LicenceRun.EditorTools
                 ti.textureCompression = TextureImporterCompression.Uncompressed;
                 ti.SaveAndReimport();
             }
-            foreach (var path in Directory.GetFiles("Assets/Resources/Sky", "*.hdr"))
+            // 8-bit sRGB panoramas, pre-exposed by tools/web-export/sky_ldr.py (HDR textures sampled wrongly in WebGL)
+            foreach (var path in Directory.GetFiles("Assets/Resources/Sky", "*.png"))
             {
                 var ti = AssetImporter.GetAtPath(path.Replace('\\', '/')) as TextureImporter;
                 if (ti == null) continue;
-                if (!ti.mipmapEnabled && ti.wrapModeV == TextureWrapMode.Clamp && ti.textureCompression == TextureImporterCompression.Uncompressed) continue;
+                if (!ti.mipmapEnabled && ti.sRGBTexture && ti.wrapModeV == TextureWrapMode.Clamp && ti.textureCompression == TextureImporterCompression.Uncompressed) continue;
+                ti.textureType = TextureImporterType.Default;
+                ti.sRGBTexture = true;
+                ti.alphaSource = TextureImporterAlphaSource.None;
+                ti.npotScale = TextureImporterNPOTScale.None;
                 ti.mipmapEnabled = false;
                 ti.wrapModeU = TextureWrapMode.Repeat;
                 ti.wrapModeV = TextureWrapMode.Clamp;
@@ -100,6 +106,80 @@ namespace LicenceRun.EditorTools
                 ti.maxTextureSize = 2048;
                 ti.SaveAndReimport();
             }
+        }
+
+        // ---------- URP template materials (see MatUtil.ToUrp) ----------
+        const string MatDir = "Assets/Resources/Materials";
+
+        static void EnsureMaterials()
+        {
+            Directory.CreateDirectory(MatDir);
+            string flatPath = MatDir + "/LR_FlatNormal.png";
+            if (!File.Exists(flatPath))
+            {
+                var t = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+                var px = new Color32[16];
+                for (int i = 0; i < 16; i++) px[i] = new Color32(128, 128, 255, 255);
+                t.SetPixels32(px);
+                File.WriteAllBytes(flatPath, t.EncodeToPNG());
+                Object.DestroyImmediate(t);
+                AssetDatabase.ImportAsset(flatPath);
+                var ti = (TextureImporter)AssetImporter.GetAtPath(flatPath);
+                ti.textureType = TextureImporterType.NormalMap;
+                ti.mipmapEnabled = false;
+                ti.SaveAndReimport();
+            }
+            var flat = AssetDatabase.LoadAssetAtPath<Texture2D>(flatPath);
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            var unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            MakeMat("LR_Lit", lit, m => { });
+            MakeMat("LR_LitNormal", lit, m => { m.SetTexture("_BumpMap", flat); m.EnableKeyword("_NORMALMAP"); });
+            MakeMat("LR_LitEmission", lit, m =>
+            {
+                m.SetColor("_EmissionColor", Color.white);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                m.EnableKeyword("_EMISSION");
+            });
+            MakeMat("LR_LitClip", lit, Clip);
+            MakeMat("LR_LitTransparent", lit, Transparent);
+            MakeMat("LR_Unlit", unlit, m => { });
+            MakeMat("LR_UnlitTransparent", unlit, Transparent);
+        }
+
+        static void Clip(Material m)
+        {
+            m.SetFloat("_AlphaClip", 1);
+            m.SetFloat("_Cutoff", .5f);
+            m.SetFloat("_Cull", 0);
+            m.EnableKeyword("_ALPHATEST_ON");
+            m.SetOverrideTag("RenderType", "TransparentCutout");
+            m.renderQueue = (int)RenderQueue.AlphaTest;
+        }
+
+        static void Transparent(Material m)
+        {
+            m.SetFloat("_Surface", 1);
+            m.SetFloat("_Blend", 0);
+            if (m.HasProperty("_BlendModePreserveSpecular")) m.SetFloat("_BlendModePreserveSpecular", 0);
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            if (m.HasProperty("_DstBlendAlpha")) m.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.renderQueue = (int)RenderQueue.Transparent;
+        }
+
+        static void MakeMat(string name, Shader sh, System.Action<Material> setup)
+        {
+            string path = MatDir + "/" + name + ".mat";
+            if (File.Exists(path)) return;
+            if (sh == null) { Debug.LogError("Licence Run: URP shader not found for " + name); return; }
+            var m = new Material(sh) { name = name };
+            m.SetColor("_BaseColor", Color.white);
+            setup(m);
+            AssetDatabase.CreateAsset(m, path);
         }
 
         static void EnsurePlayer()
