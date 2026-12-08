@@ -512,17 +512,22 @@
     const blocks = [];
     const area = poly => { let A = 0; for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; A += p[0] * q[1] - q[0] * p[1]; } return A / 2; };
     const polys = faces.map(f => { const poly = []; for (const h of f) for (let i = 0; i < h.pts.length - 1; i++) poly.push(h.pts[i]); return poly; });
+    // the half width of the street along each polygon segment (segment i runs from point i to i + 1)
+    const halves = faces.map(f => { const hs = []; for (const h of f) for (let i = 0; i < h.pts.length - 1; i++) hs.push(h.r.half); return hs; });
     let outer = 0; polys.forEach((p, i) => { if (Math.abs(area(p)) > Math.abs(area(polys[outer]))) outer = i; });
     for (let fi = 0; fi < faces.length; fi++) {
       if (fi === outer) continue;    // the town's outer boundary
-      const f = faces[fi]; let poly = polys[fi];
-      if (area(poly) < 0) poly = poly.slice().reverse();   // positive area: inward normal is (-dz, dx)
-      const half = Math.max(...f.map(h => h.r.half));
+      const f = faces[fi]; let poly = polys[fi], hs = halves[fi];
+      if (area(poly) < 0) {   // positive area: inward normal is (-dz, dx); segment i of the reversed loop is segment n-2-i
+        const n = poly.length; poly = poly.slice().reverse(); hs = poly.map((_, i) => halves[fi][((n - 2 - i) % n + n) % n]);
+      }
       // kerb line (block edge); a miter inset spikes out at sharp corners: keep only points that lie
       // inside the face and at least a half street width from every street centre line
       const inFace = (x, z) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const A = poly[i], B = poly[j]; if ((A[1] > z) !== (B[1] > z) && x < (B[0] - A[0]) * (z - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
-      const segD = (x, z) => { let d = 1e9; for (let i = 0; i < poly.length; i++) { const A = poly[i], B = poly[(i + 1) % poly.length], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = clamp(((x - A[0]) * dx + (z - A[1]) * dz) / l2, 0, 1); d = Math.min(d, hyp(x - A[0] - dx * t, z - A[1] - dz * t)); } return d; };
-      const kerb = resample(insetPoly(poly, half).concat([insetPoly(poly, half)[0]]), 2).slice(0, -1).filter(p => inFace(p[0], p[1]) && segD(p[0], p[1]) >= half - .25);
+      // clearance: distance to each street centre line minus that street's own half width
+      const segD = (x, z) => { let d = 1e9; for (let i = 0; i < poly.length; i++) { const A = poly[i], B = poly[(i + 1) % poly.length], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = clamp(((x - A[0]) * dx + (z - A[1]) * dz) / l2, 0, 1); d = Math.min(d, hyp(x - A[0] - dx * t, z - A[1] - dz * t) - hs[i]); } return d; };
+      const K0 = insetVar(poly, hs);
+      const kerb = resample(K0.concat([K0[0]]), 2).slice(0, -1).filter(p => inFace(p[0], p[1]) && segD(p[0], p[1]) >= -.25);
       if (kerb.length < 4) continue;
       let cx = 0, cz = 0; for (const p of kerb) { cx += p[0]; cz += p[1]; } cx /= kerb.length; cz /= kerb.length;
       const cl = D.town.def.classify(cx, cz, kerb);
@@ -538,6 +543,22 @@
       const a = [-n1[1], n1[0]], b = [-n2[1], n2[0]], m = norm([a[0] + b[0], a[1] + b[1]]), cosv = m[0] * a[0] + m[1] * a[1];
       const k = d / Math.max(.3, cosv);
       out.push([c[0] + m[0] * k, c[1] + m[1] * k]);
+    }
+    return out;
+  }
+  function insetVar(poly, hs) { // inset with its own distance per segment: corners where the offset lines meet
+    const n = poly.length, out = [];
+    for (let i = 0; i < n; i++) {
+      const ip = (i - 1 + n) % n, p = poly[ip], c = poly[i], q = poly[(i + 1) % n], d1 = hs[ip], d2 = hs[i];
+      const n1 = norm([c[0] - p[0], c[1] - p[1]]), n2 = norm([q[0] - c[0], q[1] - c[1]]);
+      const a = [-n1[1], n1[0]], b = [-n2[1], n2[0]];
+      const P1 = [c[0] + a[0] * d1, c[1] + a[1] * d1], P2 = [c[0] + b[0] * d2, c[1] + b[1] * d2];
+      const cr = n1[0] * n2[1] - n1[1] * n2[0];
+      if (Math.abs(cr) < .05) { if (Math.abs(d1 - d2) < .05) out.push(P1); else out.push(P1, P2); continue; }
+      // P1 + t n1 = P2 + s n2
+      const t = ((P2[0] - P1[0]) * n2[1] - (P2[1] - P1[1]) * n2[0]) / cr;
+      const X = [P1[0] + n1[0] * t, P1[1] + n1[1] * t];
+      if (hyp(X[0] - c[0], X[1] - c[1]) > 3 * Math.max(d1, d2) + 2) out.push(P1, P2); else out.push(X);
     }
     return out;
   }

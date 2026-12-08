@@ -553,11 +553,15 @@ namespace LicenceRun
             float rate = st == 0 ? 3.2f : 2.2f;
             P.steer += U.Clamp(st - P.steer, -rate * dt, rate * dt);
             float a = 0;
+            // Germany has autobahn stretches with no limit (130 is only advisory): there the car can
+            // reach about 220 km/h, so 200 is within reach. Elsewhere the car tops out near 140.
+            float vmax = sp.vmax, kd = .0006f;
+            if (S.cc == "de" && S.cls == "B") { vmax = 90f; kd = .00028f; }
             if (input.HardBrake) a = -U.Sgn(P.v) * sp.brake;
             else if (br > 0 && P.v > .3f) a = -sp.brake * br;
             else if (br > 0 && sp.aRev > 0) a = P.v > -sp.vRev ? -sp.aRev * br : 0;
-            else if (th > 0) a = P.v < -.3f ? sp.brake * th : sp.acc * th * (1 - Mathf.Max(0, P.v) / sp.vmax);
-            a -= .0006f * P.v * Mathf.Abs(P.v);
+            else if (th > 0) a = P.v < -.3f ? sp.brake * th : sp.acc * th * (1 - Mathf.Max(0, P.v) / vmax);
+            a -= kd * P.v * Mathf.Abs(P.v);
             if (th == 0 && br == 0) a -= .35f * U.Sgn(P.v);
             float yF, yR;
             string surf = Road.Surface(P.x + P.fx * P.len * .45f, P.z + P.fz * P.len * .45f, P.y, out yF);

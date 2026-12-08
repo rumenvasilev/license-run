@@ -99,8 +99,16 @@
     // ---------------- road surfaces (design roads, centre to centre so junctions are covered)
     const SH = r => r.kind === 'mw' ? [.9, 2.6] : r.kind === 'ramp' ? [.7, 1.3] : r.kind === 'town' ? [.1, .1] : [.5, .6]; // left, right shoulders
     { const mb = new MB(), mbs = new MB();
+      const inG = (x, z) => inPoly(GROUND, x, z);
       R.forEach((r, ri) => {
-        const town = N[r.a].town && N[r.b].town; if (town) return;
+        const town = N[r.a].town && N[r.b].town;
+        if (town) {
+          // town streets are paved by the town ground; pave the ones that leave it (edge streets bending outward)
+          const F = frames(r.pts); let out = false;
+          for (let i = 0; i < r.pts.length && !out; i++) for (const sd of [1, -1]) { const p = r.pts[i]; if (!inG(p[0] + F[i].rx * sd * (r.half - .3), p[1] + F[i].rz * sd * (r.half - .3))) out = true; }
+          if (out) strip(mb, r.pts, r.y, -r.half - .3, r.half + .3, .016 + (ri % 7) * .001, 7);
+          return;
+        }
         const [sl, sr] = SH(r), dy = .02 + (ri % 7) * .0015;
         strip(mb, r.pts, r.y, -r.half - sl, r.half + sr, dy, 7);
         // embankment / cutting slopes from the road edge down (or up) to the terrain, grassed; none under bridges
