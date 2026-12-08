@@ -118,6 +118,7 @@ async def main():
         stats = await pg.evaluate(SETUP, CITY)
         print('stats', json.dumps(stats))
         views = await pg.evaluate('() => window.__views')
+        if os.environ.get('LR_VIEWS'): views = json.loads(os.environ['LR_VIEWS'])   # custom cameras [x,y,z, tx,ty,tz]
         for i, v in enumerate(views):
             data = await pg.evaluate(RENDER, v)
             open(os.path.join(OUT, f'w_{i}.png'), 'wb').write(base64.b64decode(data.split(',')[1]))

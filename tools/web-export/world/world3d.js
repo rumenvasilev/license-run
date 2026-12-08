@@ -262,9 +262,12 @@
       }
       mesh(mb, concrete, 'bridges'); mesh(mr, steel, 'bridgeRails', false); }
     // ---------------- motorway: guardrails on the outer edges, concrete barrier in the median
+    // (both stop short of the junction pads where the motorway ends in a country road)
+    const PADS = N.filter(n => !n.town && (n.kind === 'j' || n.kind === 'bend' || n.kind === 'gate' || n.kind === 'end')).map(n => [n.x, n.z, n.H + 3]);
+    const onPad = (x, z, m) => PADS.some(q => hyp(x - q[0], z - q[1]) < q[2] + m);
     { const mb = new MB(), mc = new MB();
       const ramps = R.filter(r => r.kind === 'ramp');
-      const nearRamp = (x, z) => ramps.some(r => LRNET.nearestOn(r.pts, x, z).d < 9);
+      const nearRamp = (x, z) => ramps.some(r => LRNET.nearestOn(r.pts, x, z).d < 9) || onPad(x, z, 6);
       for (const r of R) {
         if (r.kind !== 'mw') continue;
         const [sl, sr] = SH(r), l = r.half + sr + .4, F = frames(r.pts);
@@ -282,7 +285,8 @@
       // median barrier along the axis
       const AX = W.D.AX, AXS = cumLen(AX), ay = AX.map(p => { const a = LRNET.nearestOn(R.find(r => r.kind === 'mw' && r.cw === 'SB').pts, p[0], p[1]); return null; });
       const sb = R.filter(r => r.kind === 'mw' && r.cw === 'SB'), axY = AX.map(p => { let best = null; for (const r of sb) { const q = LRNET.nearestOn(r.pts, p[0], p[1]); if (!best || q.d < best.d) best = { d: q.d, y: lerp(r.y[q.i], r.y[Math.min(r.y.length - 1, q.i + 1)], q.t) }; } return best ? best.y : 0; });
-      wall(mc, AX, axY, .3, .25, -.3, 1); wall(mc, AX, axY, -.3, .25, -.3, -1); wall(mc, AX, axY, .12, .85, .25, 1); wall(mc, AX, axY, -.12, .85, .25, -1); strip(mc, AX, axY, -.12, .12, .85, 2);
+      const barrier = (P, Y) => { if (P.length < 3) return; wall(mc, P, Y, .3, .25, -.3, 1); wall(mc, P, Y, -.3, .25, -.3, -1); wall(mc, P, Y, .12, .85, .25, 1); wall(mc, P, Y, -.12, .85, .25, -1); strip(mc, P, Y, -.12, .12, .85, 2); };
+      { let P = [], Y = []; AX.forEach((p, i) => { if (onPad(p[0], p[1], 8)) { barrier(P, Y); P = []; Y = []; } else { P.push(p); Y.push(axY[i]); } }); barrier(P, Y); }
       mesh(mb, steel, 'guardrails', false); mesh(mc, concrete, 'medianBarrier'); }
     // ---------------- river
     { const mb = new MB(), Y = W.RIVER.map((p, i) => W.riverY(cumLen(W.RIVER)[i]));
@@ -292,8 +296,10 @@
     const trees = [], poles = [], heads = [], glows = [];
     const rnd = (() => { let s = 99; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
     const roadsHash = new Map(), CELL = 40, hk = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
-    for (const r of R) for (let i = 0; i < r.pts.length; i += 3) { const k = hk(r.pts[i][0], r.pts[i][1]); if (!roadsHash.has(k)) roadsHash.set(k, []); roadsHash.get(k).push([r.pts[i][0], r.pts[i][1], r.half + (r.kind === 'mw' ? 14 : 7)]); }
-    const clearOfRoads = (x, z) => { const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = roadsHash.get((cx + a) + ',' + (cz + b)); if (L) for (const q of L) if (hyp(x - q[0], z - q[1]) < q[2]) return false; } return true; };
+    const addClear = (x, z, rad, rid) => { const k = hk(x, z); if (!roadsHash.has(k)) roadsHash.set(k, []); roadsHash.get(k).push([x, z, rad, rid]); };
+    for (const r of R) for (let i = 0; i < r.pts.length; i += 3) addClear(r.pts[i][0], r.pts[i][1], r.half + (r.kind === 'mw' ? 14 : 7), r.id);
+    for (const q of PADS) for (let a = 0; a < 8; a++) addClear(q[0] + Math.cos(a) * q[2] * .5, q[1] + Math.sin(a) * q[2] * .5, q[2] * .5 + 5, -1);
+    const clearOfRoads = (x, z, skip) => { const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const L = roadsHash.get((cx + a) + ',' + (cz + b)); if (L) for (const q of L) if (q[3] !== skip && hyp(x - q[0], z - q[1]) < q[2]) return false; } return true; };
     const fN = (x, z) => { const v = (a, b) => Math.sin(a * 1.7 + Math.cos(b * 1.3)) * .5 + .5; return v(x / 260, z / 260) * .6 + v(x / 90 + 3, z / 90 + 1) * .4; };
     for (let z = -1980; z < 1980; z += 17) for (let x = -1980; x < 1980; x += 17) {
       const jx = x + (rnd() - .5) * 12, jz = z + (rnd() - .5) * 12;
@@ -306,7 +312,7 @@
       for (let i = 0; i < r.pts.length; i += 6 + Math.floor(rnd() * 4)) {
         if (fN(r.pts[i][0] * 3, r.pts[i][1] * 3) < .55 || r.br.some(b => r.S[i] >= b[0] - 10 && r.S[i] <= b[1] + 10)) continue;
         const F = frames(r.pts)[i];
-        for (const sd of [1, -1]) { const l = sd * (r.half + 4.5 + rnd() * 2), x = r.pts[i][0] + F.rx * l, z = r.pts[i][1] + F.rz * l; if (hyp(x, z) < 470) continue; const s = .9 + rnd() * .5; trees.push([x, tH(x, z) - .1, z, rnd() * TAU, s, s, s]); }
+        for (const sd of [1, -1]) { const l = sd * (r.half + 4.5 + rnd() * 2), x = r.pts[i][0] + F.rx * l, z = r.pts[i][1] + F.rz * l; if (hyp(x, z) < 470 || !clearOfRoads(x, z, r.id)) continue; const s = .9 + rnd() * .5; trees.push([x, tH(x, z) - .1, z, rnd() * TAU, s, s, s]); }
       }
     }
     // town streets: lamps every 28 m on both sides, trees between them; outside the outer ring road
