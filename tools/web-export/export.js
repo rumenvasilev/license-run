@@ -47,12 +47,6 @@ window.__export = async function(){
   const ref = { grass: ground.material, asph: townPlane.material, side: block.material, poleGeo: poleIM.geometry, poleMat: poleIM.material, headGeo: headIM.geometry, headMat: headIM.material,
     glowGeo: glowIM.geometry, glowMat: glowIM.material, trees, SIGN: L.SIGN, CO: L.data.CO, darkMat: L.MAT.dark, signBack: L.MAT.signBack,
     signPoleGeo: h => new THREE.CylinderGeometry(.05,.05,h,6), lightPoleGeo: new THREE.CylinderGeometry(.08,.08,3.4,6), lightHeadGeo: new THREE.BoxGeometry(.42,1.2,.3), discGeo: new THREE.CircleGeometry(.14,14) };
-  const W = window.LRNET.build();
-  out.network = window.LRNET.toJSON(W);
-  const wc = window.LRWORLD.build(W, ref);
-  out.worldStats = wc.userData.stats;
-  // trees and lamps in town are obstacles for street furniture
-  const obst=[]; { const m4o=new THREE.Matrix4(), po=new THREE.Vector3(); wc.children.forEach(o=>{ if(o.isInstancedMesh) for(let i=0;i<o.count;i++){ o.getMatrixAt(i,m4o); po.setFromMatrixPosition(m4o); if(Math.hypot(po.x,po.z)<460) obst.push([po.x,po.z]); } }); }
   // instanced meshes -> one prototype mesh + transform list (rebuilt in Unity)
   let pk=0;
   const toProtos = root => {
@@ -74,26 +68,32 @@ window.__export = async function(){
     }
     return {inst, protoGeo};
   };
-  const {inst, protoGeo} = toProtos(wc);
-  out.instances=inst; out.protoGeo=protoGeo;
-  out.world = b64(await toGLB(wc));
-  // ---------- towns: New York, Berlin, Paris, Sofia ----------
-  const rows = window.LRWORLD.townRows(W, 4.6, 14), extra = { boulevards: window.LRWORLD.boulevards(W) };
-  out.cityStats = {};
+  // ---------- one world per town: road network, landscape, buildings, signs ----------
+  // the Netherlands (not in the web game): place-name sign H1 is blue with white letters (RVV 1990 / H01)
+  ref.CO.nl = {i:3, town:'Kleinwaarde', ts:{bg:'#0e4c92', fg:'#ffffff', bd:'#ffffff'}, mw:'#1c5bb0', ra:false, zw:'ZONE'};
+  ref.noTerrain = true;          // Unity builds the terrain from the heightfield in network_<town>.json
+  out.cityStats = {}; out.worldStats = {};
   for(const key of ['ny','berlin','paris','sofia']){
+    const W = window.LRNET.build(key);
+    out['network_'+key] = window.LRNET.toJSON(W);
+    const wc = window.LRWORLD.build(W, ref);
+    out.worldStats[key] = wc.userData.stats;
+    // trees and lamps in town are obstacles for street furniture
+    const obst=[]; { const m4o=new THREE.Matrix4(), po=new THREE.Vector3(); wc.children.forEach(o=>{ if(o.isInstancedMesh) for(let i=0;i<o.count;i++){ o.getMatrixAt(i,m4o); po.setFromMatrixPosition(m4o); if(Math.hypot(po.x,po.z)<520) obst.push([po.x,po.z]); } }); }
+    const wp = toProtos(wc);
+    out['instances_'+key] = wp.inst; out['protoGeo_'+key] = wp.protoGeo;
+    out['world_'+key] = b64(await toGLB(wc));
+    const rows = window.LRWORLD.townRows(W, 4.6, 14), extra = { boulevards: window.LRWORLD.boulevards(W) };
     const g = window.LR3D.buildCity(key, rows, brickTex, obst, extra);
     out.cityStats[key] = g.userData.stats;
     const r = toProtos(g);
     out['city_'+key] = b64(await toGLB(g));
     out['cityData_'+key] = {geo: r.protoGeo, inst: r.inst};
-  }
-  // ---------- signs and traffic lights per country ----------
-  // the Netherlands (not in the web game): place-name sign H1 is blue with white letters (RVV 1990 / H01)
-  ref.CO.nl = {i:3, town:'Kleinwaarde', ts:{bg:'#0e4c92', fg:'#ffffff', bd:'#ffffff'}, mw:'#1c5bb0', ra:false, zw:'ZONE'};
-  for(const cc of ['de','fr','bg','nl']){
-    const sg = window.LRWORLD.buildSigns(W, cc, ref);
-    L.linearize(sg);
-    out['signs_'+cc] = b64(await toGLB(sg));
+    for(const cc of ['de','fr','bg','nl']){
+      const sg = window.LRWORLD.buildSigns(W, cc, ref);
+      L.linearize(sg);
+      out['signs_'+key+'_'+cc] = b64(await toGLB(sg));
+    }
   }
   // ---------- vehicles ----------
   const meta={};

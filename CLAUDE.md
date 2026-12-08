@@ -20,12 +20,12 @@ Game logic keeps the original web coordinates: x to the right, z "down" on the m
 |---|---|
 | Data | `Resources/Data/data.json` (T texts, F fault texts, SEV, FRCAT, CATS, CATN, SCORE, CO countries, SPEC vehicles, PAL). `GameData` loads it with `MiniJson`. |
 | Settings | `S` (cc, lang, cls, mode, time, route) in PlayerPrefs; `S.t(key)` for text |
-| Road network | `Road`: nodes, edges, `G[i,j]`, rural loops `N1 M1 Ma Mb M2 S1` and `W1 W2`, crossings, `LightState`, `Bnd/MakeBez/BezAt`, `Conflict`, `MustYield`, `Classify` |
+| Road network | `Road`: `Build(town)` loads `Data/network_<town>.json` (one world per town: its own street plan from `tools/web-export/world/towns.js`, terrain heightfield and rural/motorway loops); nodes, edges (lanes, one-way, median), roundabout nodes (`rb`), crossings, `LightState`, `Bnd/MakeBez/BezAt`, `Conflict`, `MustYield`, `Classify` |
 | AI and pedestrians | `Game.Traffic.cs`: `SpawnAI`, `UpdAI` (IDM), `LineStop`, `BlockedAt`, `ExitBlocked`, `UpdPeds`, `CBlocked` |
 | Player and examiner | `Game.Player.cs`: `Drive` (physics), `RoadState`, `OnEnterNode/OnExitNode`, `Monitor`, `Collide`, `Fault`, routing (`RouteKeys`, `NewRoute`, `BuildPath`, `NextInstr`) |
 | Scoring | `Scoring.cs`: `ScoreDE`, `ScoreFR`, `ScoreBG` |
 | Loop and flow | `Game.cs`: rendering setup, `SetTime`, `StartGame`, `EndExam`, `KeepDriving`, `ToMenu`, `Action`, `Step`, `Update`, `UpdCam` |
-| World view | `WorldView`: loads `world.glb`, rebuilds instanced props from `instances.json` + `protogeo.json`, swaps `LR_*` materials, country signs (`signs_<cc>.glb`, light discs `LRL_<node>_<arm>_<k>`) |
+| World view | `WorldView`: `LoadWorld(town)` loads `world_<town>.glb`, builds the terrain mesh from the network heightfield, rebuilds instanced props from `instances_<town>.json` + `protogeo_<town>.json`, swaps `LR_*` materials, country signs (`signs_<town>_<cc>.glb`, light discs `LRL_<node>_<arm>_<k>`) |
 | Vehicles | `VehicleView`: `veh_<type>.glb`; materials `LR_paint`, `LR_tail`, `LR_indL`, `LR_indR`; glow anchors `LRG_head`, `LRG_tail` |
 | UI | `GameUI` (menu, HUD, toasts, pause/result), `UIKit` helpers, `MiniMap` (ortho camera on layer 4 into a RenderTexture) |
 | Shaders | `Resources/Shaders`: UnlitColor, MapColor, Additive, GlowBillboard, SkyPanorama (in Resources so they ship) |

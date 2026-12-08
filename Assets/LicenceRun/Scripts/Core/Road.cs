@@ -21,6 +21,7 @@ namespace LicenceRun
         public int[] phase;            // traffic-light phase group of each arm
         public float H;                // radius of the junction area (edges start at this distance)
         public bool junction;
+        public bool rb;                // on a roundabout (ring arms have ctl "prio")
         public int deg;
         public float lo;
     }
@@ -128,13 +129,14 @@ namespace LicenceRun
         public static float[] townX, townZ;
         static float townR2;
         // terrain heightfield
-        static float tx0, tz0, td;
-        static int tn;
-        static float[] th;
+        public static float tx0, tz0, td;
+        public static int tn;
+        public static float[] th;
+        public static string key;
         // spatial hashes of polyline segments: code = index * 8192 + segment
         const float CELL = 16f;
         static readonly Dictionary<long, List<int>> edgeHash = new Dictionary<long, List<int>>(), roadHash = new Dictionary<long, List<int>>();
-        static bool built;
+
 
         // ---------------------------------------------------------------- loading
         static float[] Floats(object o)
@@ -175,11 +177,16 @@ namespace LicenceRun
             return l;
         }
 
-        public static void Build()
+        /// <summary>Loads the road network of one town's world (Resources/Data/network_<key>).</summary>
+        public static void Build(string townKey)
         {
-            if (built) return;
-            built = true;
-            var asset = Resources.Load<TextAsset>("Data/network");
+            if (key == townKey && nodes.Count > 0) return;
+            key = townKey;
+            nodes.Clear(); edges.Clear(); roads.Clear(); blocks.Clear(); crossings.Clear();
+            LIGHTS.Clear(); STOPS.Clear(); routes.Clear(); starts.Clear();
+            edgeHash.Clear(); roadHash.Clear(); conflictCache.Clear();
+            var asset = Resources.Load<TextAsset>("Data/network_" + townKey);
+            if (asset == null) { Debug.LogWarning("Licence Run: no road network for " + townKey); asset = Resources.Load<TextAsset>("Data/network_berlin"); }
             var J = MiniJson.Obj(MiniJson.Parse(asset.text));
             foreach (var o in MiniJson.Arr(J["nodes"]))
             {
@@ -187,7 +194,8 @@ namespace LicenceRun
                 var n = new Node
                 {
                     id = (int)MiniJson.F(d["id"]), x = MiniJson.F(d["x"]), z = MiniJson.F(d["z"]), y = MiniJson.F(d["y"]),
-                    kind = MiniJson.S(d["kind"]), town = d["town"] is bool && (bool)d["town"], H = MiniJson.F(d["H"]), lo = Random.value * 40f
+                    kind = MiniJson.S(d["kind"]), town = d["town"] is bool && (bool)d["town"], rb = d.ContainsKey("rb") && d["rb"] is bool && (bool)d["rb"],
+                    H = MiniJson.F(d["H"]), lo = Random.value * 40f
                 };
                 n.junction = n.kind == "j";
                 nodes.Add(n);
@@ -353,6 +361,8 @@ namespace LicenceRun
         {
             if (a < 0 || b < 0) return "S";
             if (a == b) return "U";
+            // roundabout: entering and going round need no indicator; leaving it is a right turn
+            if (n.rb) return n.ctl[b] == "prio" ? "S" : "R";
             float t = TurnAngle(n, a, b);
             float at = Mathf.Abs(t);
             if (at < .5f) return "S";

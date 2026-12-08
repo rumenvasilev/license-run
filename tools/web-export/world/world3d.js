@@ -89,12 +89,12 @@
         mb.v(x, h, z, nx / l, 1 / l, nz / l, x / 7, z / 7);
       }
       for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i; mb.quad(a, a + n, a + n + 1, a + 1); }
-      mesh(mb, grass, 'terrain'); }
-    // ---------------- town ground: asphalt disc covering the ring streets (flat, y = 0)
-    { const mb = new MB(), rings = W.D.town.rings, rg = rings[3], c = mb.v(0, .01, 0, 0, 1, 0, 0, 0), K = 96;
-      const r = th => W.D.town.ringR(rg.R, th, rg.k) + 3.9; // to the outer edge of the ring road
-      for (let k = 0; k <= K; k++) { const th = k / K * TAU; mb.v(r(th) * Math.cos(th), .01, r(th) * Math.sin(th), 0, 1, 0, r(th) * Math.cos(th) / 7, r(th) * Math.sin(th) / 7); }
-      for (let k = 0; k < K; k++) mb.tri(c, c + 2 + k, c + 1 + k);
+      if (!ref.noTerrain) mesh(mb, grass, 'terrain'); }
+    // ---------------- town ground: the paved area out to the outer kerb of the edge streets (flat, y = 0)
+    const GROUND = LRNET.townGround(W);
+    { const mb = new MB(), tri = T.ShapeUtils.triangulateShape(GROUND.map(p => new T.Vector2(p[0], p[1])), []);
+      for (const p of GROUND) mb.v(p[0], .01, p[1], 0, 1, 0, p[0] / 7, p[1] / 7);
+      for (const t of tri) mb.tri(t[0], t[2], t[1]);
       mesh(mb, asph, 'townGround'); }
     // ---------------- road surfaces (design roads, centre to centre so junctions are covered)
     const SH = r => r.kind === 'mw' ? [.9, 2.6] : r.kind === 'ramp' ? [.7, 1.3] : r.kind === 'town' ? [.1, .1] : [.5, .6]; // left, right shoulders
@@ -158,7 +158,9 @@
           for (let k = 1; k < e.lanes; k++) dashes(e.pts, ys, -e.half + k * 3.5, .15, 6, 12, y0);
         } else {
           if (!e.town) { strip(mb, e.pts, ys, e.half - .25, e.half - .1, y0, 1); strip(mb, e.pts, ys, -e.half + .1, -e.half + .25, y0, 1); }
-          if (e.zone !== 'z30') dashes(e.pts, ys, 0, .12, e.town ? 3 : 4, e.town ? 6 : 8, y0);
+          if (e.median > 0) { for (const sd of [1, -1]) strip(mb, e.pts, ys, sd * e.median / 2 - .08, sd * e.median / 2 + .08, y0, 1); }
+          else if (e.zone !== 'z30' || e.lanes > 1) dashes(e.pts, ys, 0, .12, e.town ? 3 : 4, e.town ? 6 : 8, y0);
+          for (let k = 1; k < e.lanes; k++) for (const sd of [1, -1]) dashes(e.pts, ys, sd * (e.median / 2 + k * 3.5), .12, 3, 6, y0);
         }
         // stop lines at controlled approaches (end of the edge, right half)
         for (const [end, nid] of [[0, e.a], [1, e.b]]) {
@@ -208,6 +210,14 @@
         for (const p of P) mg.v(p[0], .165, p[1], 0, 1, 0, p[0] / 7, p[1] / 7);
         for (const t of tri) mg.tri(base + t[0], base + t[2], base + t[1]);
         b.park = P;
+      }
+      for (const b of W.blocks) {
+        if (!b.estate) continue;
+        let K = b.kerb.slice(); if (area(K) < 0) K.reverse(); const P = inset(K, 4.6 + 16).filter(p => inPoly(K, p[0], p[1]) && distPoly(K, p[0], p[1]) >= 20); if (P.length < 4) continue; const base = mg.count;
+        const tri = T.ShapeUtils.triangulateShape(P.map(p => new T.Vector2(p[0], p[1])), []);
+        for (const p of P) mg.v(p[0], .17, p[1], 0, 1, 0, p[0] / 7, p[1] / 7);
+        for (const t of tri) mg.tri(base + t[0], base + t[2], base + t[1]);
+        b.lawn = P;
       }
       mesh(mb, side, 'sidewalks'); mesh(mg, grass, 'parks'); }
     // ---------------- bridges: deck, parapets, piers
@@ -293,7 +303,7 @@
     }
     // town streets: lamps every 28 m on both sides, trees between them; outside the outer ring road
     // there is no pavement, so there they stand on the verge
-    const R3 = W.D.town.rings[3], outside = (x, z) => hyp(x, z) > W.D.town.ringR(R3.R, Math.atan2(z, x), R3.k) + 1;
+    const outside = (x, z) => !inPoly(GROUND, x, z) || distPoly(GROUND, x, z) < .8;
     for (const e of E) {
       if (!e.town) continue;
       const F = frames(e.pts), S = cumLen(e.pts);
@@ -475,7 +485,7 @@
         const st = streetAt(cx2 + nx * (sidewalk + 3), cz2 + nz * (sidewalk + 3));
         // the context's u axis runs along U = (cos th, -sin th) = -t: so u = -L/2 is at the run's end
         rows.push({ th, nx, nz, ux: Math.cos(th), uz: -Math.sin(th), x: cx2, z: cz2, L: Lc, ry: th - Math.PI,
-          expFirst: r.exp1 && !trimmed, expLast: false, xRow: true, avenue: !!(st && (st.ring === 2 || st.main)), central: b.ring <= 1, ring: b.ring, bi: 0, bj: 0 });
+          expFirst: r.exp1 && !trimmed, expLast: false, xRow: true, avenue: !!(st && st.avenue), central: b.ring <= 1, ring: b.ring, bi: 0, bj: 0 });
       }
     }
     return rows;
@@ -496,12 +506,6 @@
   function nrm(v) { const l = hyp(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; }
   // polylines of the main streets (for Sofia's yellow paving and trolleybus wires)
   function boulevards(W) {
-    const R = W.R, N = W.N, out = [];
-    for (const i of [2, 6, 0, 4]) { // E, W, N, S radials, from the plaza ring out to the gates
-      const segs = R.filter(r => r.kind === 'town' && r.radial === i).sort((a, b) => hyp(N[a.a].x, N[a.a].z) - hyp(N[b.a].x, N[b.a].z));
-      let pts = []; for (const r of segs) pts = pts.concat(pts.length ? r.pts.slice(1) : r.pts);
-      out.push({ pts, half: segs[0] ? segs[0].half : 3.5 });
-    }
-    return out.slice(0, 2);
+    return W.R.filter(r => r.kind === 'town' && r.boulevard && hyp(W.N[r.a].x, W.N[r.a].z) < 240 && hyp(W.N[r.b].x, W.N[r.b].z) < 240).map(r => ({ pts: r.pts, half: r.half }));
   }
 })();

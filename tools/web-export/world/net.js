@@ -18,7 +18,25 @@
 
   // ------------------------------------------------------------ deterministic noise
   function rng(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
-  const NR = rng(2024), LAT = new Float32Array(256 * 256); for (let i = 0; i < LAT.length; i++) LAT[i] = NR();
+  const LAT = new Float32Array(256 * 256);
+  function seedNoise(seed) { const NR = rng(seed); for (let i = 0; i < LAT.length; i++) LAT[i] = NR(); }
+  seedNoise(2024);
+  const TW = (typeof module !== 'undefined' && module.exports) ? require('./towns.js') : root.LRTOWNS;
+  // ------------------------------------------------------------ the worlds: one per town, each with its own lie of the land
+  //   amp: hill height scale; extra(x, z): additional relief; seed: the noise
+  const WORLDS = {
+    berlin: { seed: 11, amp: .45, extra: () => 0 },                                      // flat, like the Spree plain
+    paris: { seed: 7, amp: .75, extra: (x, z) => 22 * sstep(-200, -1500, z) },            // gentle basin, a ridge to the north
+    ny: { seed: 2024, amp: 1, extra: () => 0 },                                           // rolling hills
+    sofia: { seed: 31, amp: .9, extra: (x, z) => 105 * sstep(500, 1750, z) * sstep(650, -700, x) },   // the mountain to the south-west
+  };
+  let WP = WORLDS.berlin, OUTLINE = null;
+  function townDist(x, z) { // 0 inside the town outline, else the distance to it
+    if (!OUTLINE) return hyp(x, z);
+    if (TW.inPoly(OUTLINE, x, z)) return 0;
+    let d = 1e9; for (let i = 0; i < OUTLINE.length; i++) { const A = OUTLINE[i], B = OUTLINE[(i + 1) % OUTLINE.length], vx = B[0] - A[0], vz = B[1] - A[1], l2 = vx * vx + vz * vz || 1, t = clamp(((x - A[0]) * vx + (z - A[1]) * vz) / l2, 0, 1); d = Math.min(d, hyp(x - A[0] - vx * t, z - A[1] - vz * t)); }
+    return d;
+  }
   function vn(x, y) {
     const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, m = k => ((k % 256) + 256) % 256;
     const a = LAT[m(yi) * 256 + m(xi)], b = LAT[m(yi) * 256 + m(xi + 1)], c = LAT[m(yi + 1) * 256 + m(xi)], d = LAT[m(yi + 1) * 256 + m(xi + 1)];
@@ -71,69 +89,49 @@
   const RIVER = spline([[-2100, 120], [-1500, 300], [-1000, 420], [-500, 545], [0, 575], [500, 620], [950, 820], [1300, 980], [1700, 1130], [2100, 1260]], 6);
   const RIVER_S = lengths(RIVER), RIVER_W = 34;
   const riverY = s => -9 - 5 * (s / RIVER_S[RIVER_S.length - 1]);   // water surface, falls west to east
-  const TOWN_R = 420;                                                     // flat plateau around the town (y = 0)
   function terrain0(x, z) {
     // rolling hills: higher to the north and south-west, a broad valley along the river
-    let h = 75 * (fbm(x / 1150 + 3.1, z / 1150 + 7.7) - .42) + 26 * (fbm(x / 430 + 11, z / 430 + 2) - .5);
-    h += 38 * sstep(-300, -1800, z) + 30 * sstep(800, 1800, z) * sstep(500, -900, x) + 18 * sstep(-200, -1900, x);
+    let h = WP.amp * (75 * (fbm(x / 1150 + 3.1, z / 1150 + 7.7) - .42) + 26 * (fbm(x / 430 + 11, z / 430 + 2) - .5));
+    h += WP.amp * (38 * sstep(-300, -1800, z) + 30 * sstep(800, 1800, z) * sstep(500, -900, x) + 18 * sstep(-200, -1900, x)) + WP.extra(x, z);
     const rv = nearestOn(RIVER, x, z), ry = riverY(rv.s);
     h = lerp(ry + 1.6, Math.max(h, ry + 1.6), sstep(RIVER_W / 2 + 25, 480, rv.d));   // the valley floor, just above the water
     if (rv.d < RIVER_W / 2 + 6) h = Math.min(h, lerp(ry - 3, ry + 1.6, sstep(RIVER_W / 2 - 4, RIVER_W / 2 + 6, rv.d)));   // channel and banks
-    const rt = hyp(x, z); h = lerp(0, h, sstep(TOWN_R, TOWN_R + 330, rt));   // town plateau
+    h = lerp(0, h, sstep(25, 330, townDist(x, z)));   // the town stands on level ground
     return h;
   }
 
   // ------------------------------------------------------------ design graph
   // nodes: {id, x, z, kind:'j'|'gate'|'merge'|'diverge'|'end', town, H}
   // roads: {id, a, b, ctrl:[[x,z]...] | pts, zone, lanes, oneway, median, posted, kind}
-  function design() {
+  function design(key) {
     const N = [], R = [];
     const node = (x, z, kind, o) => { const n = Object.assign({ id: N.length, x, z, kind, town: false }, o || {}); N.push(n); return n; };
     const road = (a, b, ctrl, o) => { const r = Object.assign({ id: R.length, a: a.id, b: b.id, ctrl, zone: 'r', lanes: 1, oneway: false, median: 0, posted: 0 }, o || {}); R.push(r); return r; };
 
-    // ---------------- town: plaza ring r0, rings r1-r3, 8 radial streets with gentle curves
-    const RAD = [-95, -40, 5, 48, 92, 140, 182, 228].map(deg);            // N, NE, E, SE, S, SW, W, NW
-    const MAIN = [0, 2, 4, 6];                                            // N, E, S, W lead out of town
-    const ringR = (R0, th, k) => R0 * (1 + .055 * Math.sin(3 * th + k) + .035 * Math.sin(5 * th + 2 * k));
-    const radTh = (i, r) => RAD[i] + .07 * Math.sin(r / 95 + i * 1.7);
-    const P = (i, r) => { const th = radTh(i, r); return [r * Math.cos(th), r * Math.sin(th)]; };
-    const rings = [{ R: 46, k: 0 }, { R: 118, k: .8 }, { R: 238, k: 2.1 }, { R: 348, k: 3.3 }];
-    const RN = rings.map(() => []);                                       // ring nodes per radial
-    rings.forEach((rg, ri) => {
-      for (let i = 0; i < 8; i++) {
-        if (ri === 0 && !MAIN.includes(i)) continue;
-        const r = ringR(rg.R, RAD[i], rg.k), p = P(i, r);
-        RN[ri][i] = node(p[0], p[1], 'j', { town: true, ring: ri, rad: i });
-      }
-    });
-    const arc = (ri, i0, i1) => { // ring street from radial i0 to i1 (counter-clockwise in angle)
-      const rg = rings[ri], a0 = radTh(i0, rg.R), a1v = radTh(i1, rg.R), a1 = a1v <= a0 ? a1v + TAU : a1v, pts = [];
-      const n0 = RN[ri][i0], n1 = RN[ri][i1];
-      const steps = Math.max(3, Math.round((a1 - a0) * rg.R / 25));
-      for (let k = 0; k <= steps; k++) { const th = lerp(a0, a1, k / steps), r = ringR(rg.R, th, rg.k); pts.push([r * Math.cos(th), r * Math.sin(th)]); }
-      pts[0] = [n0.x, n0.z]; pts[pts.length - 1] = [n1.x, n1.z];
-      return pts;
-    };
-    const radial = (i, r0n, r1n) => { const r0 = hyp(r0n.x, r0n.z), r1 = hyp(r1n.x, r1n.z), pts = []; const n = Math.max(2, Math.round((r1 - r0) / 25)); for (let k = 0; k <= n; k++) pts.push(P(i, lerp(r0, r1, k / n))); pts[0] = [r0n.x, r0n.z]; pts[n] = [r1n.x, r1n.z]; return pts; };
-    const zoneOf = ri => ri <= 1 ? 'z30' : 'u';
-    // ring streets
-    for (let ri = 0; ri < 4; ri++) {
-      const idx = Object.keys(RN[ri]).map(Number).sort((a, b) => a - b);
-      for (let k = 0; k < idx.length; k++) {
-        const i0 = idx[k], i1 = idx[(k + 1) % idx.length];
-        road(RN[ri][i0], RN[ri][i1], arc(ri, i0, i1), { zone: ri === 0 ? 'z30' : zoneOf(ri), kind: 'town', ring: ri, curved: true });
-      }
+    // ---------------- the town: street lines arranged into junctions and roads (towns.js)
+    const TD = TW.TOWNS[key]();
+    const AR = TW.arrange(TD.lines, TD.outline, TD.outlineA, TD.mergeR);
+    const TN = new Map();
+    for (const an of AR.nodes) TN.set(an.key, node(an.x, an.z, 'j', { town: true, tags: an.tags, lines: an.lines }));
+    for (const p of AR.pieces) {
+      const at = p.attr;
+      road(TN.get(p.a), TN.get(p.b), p.ctrl, { kind: 'town', zone: at.zone, lanes: at.lanes, oneway: at.oneway, median: at.median, imp: at.imp, avenue: !!at.avenue,
+        boulevard: !!at.boulevard, zebra: at.zebra || 0, rb: !!at.rb, tags: at.tags });
     }
-    // radial streets
-    for (let i = 0; i < 8; i++) for (let ri = 0; ri < 3; ri++) {
-      const a = RN[ri][i] || (ri === 0 ? null : RN[ri][i]); const b = RN[ri + 1][i];
-      if (!a) continue;
-      road(a, b, radial(i, a, b), { zone: ri === 0 ? 'z30' : (ri === 1 ? 'u' : 'u'), kind: 'town', radial: i, main: MAIN.includes(i) });
+    for (const n of TN.values()) n.rb = R.some(r => r.rb && (r.a === n.id || r.b === n.id));
+    // four ways out of town (N, E, S, W): the outline junction furthest that way, then a short link to the town sign
+    const degOf = n => R.filter(r => r.a === n.id || r.b === n.id).length;
+    const onEdge = [...TN.values()].filter(n => n.lines.has(0) && !n.rb);
+    const EX = {}, gate = {}, used = new Set();
+    for (const [k, d] of [['N', [0, -1]], ['E', [1, 0]], ['S', [0, 1]], ['W', [-1, 0]]]) {
+      let best = null, bs = -1e9;
+      for (const n of onEdge) { if (used.has(n)) continue; const sc = n.x * d[0] + n.z * d[1] - .7 * Math.abs(n.x * d[1] - n.z * d[0]) + (degOf(n) >= 3 ? 40 : 0); if (sc > bs) { bs = sc; best = n; } }
+      used.add(best); EX[k] = best;
+      const gx = best.x + d[0] * 75, gz = best.z + d[1] * 75;
+      gate[k] = node(gx, gz, 'gate', { town: false });
+      road(best, gate[k], [[best.x, best.z], [(best.x + gx) / 2, (best.z + gz) / 2], [gx, gz]], { kind: 'town', zone: 'u', imp: 3, avenue: true, link: true });
     }
-    // town gates on the four main radials
-    const gate = {};
-    for (const i of MAIN) { const p = P(i, 430); gate[i] = node(p[0], p[1], 'gate', { town: false }); road(RN[3][i], gate[i], radial(i, RN[3][i], gate[i]), { zone: 'u', kind: 'town', radial: i, main: true }); }
-    const GN = gate[0], GE = gate[2], GS = gate[4], GW = gate[6];
+    const GN = gate.N, GE = gate.E, GS = gate.S, GW = gate.W;
 
     // ---------------- motorway: axis from north to south, two carriageways
     const AX = spline([[1410, -1930], [1340, -1500], [1255, -1000], [1262, -480], [1305, 0], [1288, 520], [1190, 1010], [1205, 1460], [1240, 1700]], 4);
@@ -217,12 +215,16 @@
     road(GS, JS2, [[GS.x, GS.z], [30, 560], [50, 690], [JS2.x, JS2.z]], { kind: 'country', posted: 70 });
     road(JS2, HW, [[JS2.x, JS2.z], [-250, 960], [-700, 1180], [-1150, 1080], [-1330, 700], [-1380, 300], [-1420, 20], [HW.x, HW.z]], { kind: 'country' });
     road(JS2, endS, [[JS2.x, JS2.z], [420, 1000], [800, 1330], [1050, 1620], [endS.x, endS.z]], { kind: 'country', mwLink: true });
-    return { N, R, MW, AX, SB, NB: NBpts, ICs, town: { rings, RAD, MAIN, RN, ringR, radTh, P } };
+    return { N, R, MW, AX, SB, NB: NBpts, ICs, town: { def: TD, EX, outline: TD.outline } };
   }
 
   // ------------------------------------------------------------ build
-  function build() {
-    const D = design(), N = D.N, R = D.R;
+  function build(key) {
+    key = key || 'berlin';
+    if (!WORLDS[key]) key = "berlin";
+    WP = WORLDS[key]; seedNoise(WP.seed); OUTLINE = null;
+    const D = design(key), N = D.N, R = D.R;
+    OUTLINE = D.town.outline;
     // polylines
     for (const r of R) {
       const ctrl = r.ctrl.map(p => [p[0], p[1]]);
@@ -386,9 +388,10 @@
       // ramps leave the carriageway at its edge, not at the node centre
       s0 = (r.kind === 'ramp' && r.off) ? 0 : cut(A, true);
       s1 = (r.kind === 'ramp' && !r.off) ? r.len : cut(B, false);
+      if (s1 - s0 < 4) { const m = (s0 + s1) / 2; s0 = clamp(m - 2.5, 0, r.len - 5); s1 = s0 + 5; }   // junctions almost touching
       const pts = [], ys = [];
       for (let i = 0; i < r.pts.length; i++) if (r.S[i] >= s0 - 1e-6 && r.S[i] <= s1 + 1e-6) { pts.push(r.pts[i]); ys.push(r.y[i]); }
-      const e = { id: edges.length, road: r.id, a: r.a, b: r.b, zone: r.zone, lanes: r.lanes, oneway: r.oneway, median: r.median, posted: r.posted, kind: r.kind, half: r.half, pts, ys, s0, br: r.br.map(b => [b[0] - s0, b[1] - s0]).filter(b => b[1] > 0 && b[0] < s1 - s0), cross: [], town: !!(A.town && B.town), main: !!r.main, ring: r.ring, cw: r.cw, off: r.off };
+      const e = { id: edges.length, road: r.id, a: r.a, b: r.b, zone: r.zone, lanes: r.lanes, oneway: r.oneway, median: r.median, posted: r.posted, kind: r.kind, half: r.half, pts, ys, s0, br: r.br.map(b => [b[0] - s0, b[1] - s0]).filter(b => b[1] > 0 && b[0] < s1 - s0), cross: [], town: !!(A.town && B.town), avenue: !!r.avenue, boulevard: !!r.boulevard, cw: r.cw, off: r.off };
       e.S = lengths(pts); e.len = e.S[e.S.length - 1];
       r.edge = e.id; edges.push(e);
     }
@@ -398,21 +401,23 @@
       if (n.kind === 'j' && n.arms.length <= 2) n.kind = 'bend';
     }
     // ---------------- traffic control
-    const T = D.town;
-    const lights = new Set([D.town.RN[2][0].id, D.town.RN[2][2].id, D.town.RN[1][2].id, D.town.RN[2][4].id]);
-    const stops = new Set([D.town.RN[2][5].id, D.town.RN[2][7].id, D.town.RN[3][1].id]);
+    const TD = D.town.def;
+    const lights = new Set(N.filter(n => n.town && n.kind === 'j' && !n.rb && TD.lightAt(n)).map(n => n.id));
+    const stops = new Set(N.filter(n => n.town && n.kind === 'j' && !n.rb && !lights.has(n.id) && TD.stopAt(n)).map(n => n.id));
     for (const n of N) {
       n.ctl = n.arms.map(() => 'none'); n.phase = n.arms.map(() => 0);
       if (n.kind !== 'j') continue;
       const ER = n.arms.map(a => R[edges[a.e].road]);
       // the main road through the junction: the pair of arms that is straightest and most important
-      const imp = r => (r.kind === 'over' ? 3 : r.kind === 'country' ? 4 : r.kind === 'ramp' ? 0 : r.main ? 3 : r.ring === 2 ? 3 : r.ring === 3 ? 2 : r.ring === 1 ? 1 : 1);
+      const imp = r => (r.kind === 'over' ? 3 : r.kind === 'country' ? 4 : r.kind === 'ramp' ? 0 : r.imp || 1);
       let best = null;
       for (let i = 0; i < n.arms.length; i++) for (let j = i + 1; j < n.arms.length; j++) {
         let da = Math.abs(n.arms[i].ang - n.arms[j].ang); if (da > Math.PI) da = TAU - da;
         const sc = imp(ER[i]) + imp(ER[j]) + (da > deg(140) ? 2 : 0);
         if (!best || sc > best.sc) best = { i, j, sc };
       }
+      // roundabout: traffic on the ring has priority, entering traffic gives way
+      if (n.rb) { n.ctl = n.arms.map((a, k) => ER[k].rb ? 'prio' : 'yield'); continue; }
       if (lights.has(n.id)) { n.ctl = n.arms.map(() => 'light'); n.phase = n.arms.map((a, k) => (k === best.i || k === best.j) ? 0 : 1); continue; }
       const z30 = ER.every(r => r.zone === 'z30');
       if (z30) continue; // right before left
@@ -423,21 +428,20 @@
     for (const e of edges) {
       if (!e.town || e.len < 40) continue;
       const r = R[e.road];
-      if ((r.ring === 1 && zc % 2 === 0) || (r.ring === 2 && zc % 3 === 0) || (r.radial !== undefined && (r.main || zc % 4 === 1))) { e.cross.push(+(e.len / 2).toFixed(1)); }
-      zc++;
+      if (r.zebra && !r.rb && !r.link && (zc++ % r.zebra) === 0) e.cross.push(+(e.len / 2).toFixed(1));
     }
     // ---------------- terrain: heightfield with embankments, cuttings and the river channel
     const TER = { x0: -2000, z0: -2000, d: 10, n: 401 };
     const H = new Float32Array(TER.n * TER.n);
     for (let j = 0; j < TER.n; j++) for (let i = 0; i < TER.n; i++) H[j * TER.n + i] = T0(TER.x0 + i * TER.d, TER.z0 + j * TER.d);
     // road influence: nearest road sample within its corridor (spatial hash of samples)
-    const cell = 20, hash = new Map(), key = (x, z) => Math.floor(x / cell) + ',' + Math.floor(z / cell);
+    const cell = 20, hash = new Map(), hkey = (x, z) => Math.floor(x / cell) + ',' + Math.floor(z / cell);
     for (const r of R) {
       if (town(r)) continue;
       for (let i = 0; i < r.pts.length; i++) {
         const inBr = r.br.some(b => r.S[i] >= b[0] - 4 && r.S[i] <= b[1] + 4);
         const it = { x: r.pts[i][0], z: r.pts[i][1], y: r.y[i], half: r.half + (r.kind === 'mw' ? 3.5 : 1.5), br: inBr };
-        const k = key(it.x, it.z); if (!hash.has(k)) hash.set(k, []); hash.get(k).push(it);
+        const k = hkey(it.x, it.z); if (!hash.has(k)) hash.set(k, []); hash.get(k).push(it);
       }
     }
     // the divided motorway's median also sits on the embankment
@@ -463,7 +467,7 @@
     // ---------------- town blocks: the areas between streets, inset to the kerb line
     const blocks = townBlocks(D, R, edges);
     // ---------------- routes (key nodes) and starts
-    const IA = D.ICs[0], IB = D.ICs[1], RN = D.town.RN;
+    const IA = D.ICs[0], IB = D.ICs[1], EX = D.town.EX, RN = [null, null, null, { 0: EX.N, 2: EX.E, 4: EX.S, 6: EX.W }];
     const nid = n => n.id;
     const routes = {
       country: [[RN[3][6], N.find(n => n.x === -1460), N.find(n => n.x === -130), RN[3][0]].map(nid), [RN[3][4], N.find(n => n.x === 60), N.find(n => n.x === -1460), RN[3][6]].map(nid)],
@@ -474,8 +478,9 @@
       ],
       full: [[RN[3][6], N.find(n => n.x === -1460), N.find(n => n.x === -130), IB.W, N.find(n => n.kind === 'merge' && n.cw === 'SB' && Math.abs(n.z - IB.z) < 600), N.find(n => n.mwEnd === 'S'), N.find(n => n.x === 60), RN[3][4]].map(nid)],
     };
-    const starts = edges.filter(e => e.town && e.len > 45 && !lights.has(e.a) && !lights.has(e.b)).map(e => e.id);
-    return { D, N, R, edges, TER, H, blocks, routes, starts, lights: [...lights], RIVER, RIVER_W, riverY, terrain0: T0 };
+    let starts = edges.filter(e => e.town && e.len > 45 && !R[e.road].rb && !R[e.road].link && !lights.has(e.a) && !lights.has(e.b)).map(e => e.id);
+    if (starts.length < 6) starts = edges.filter(e => e.town && e.len > 45 && !R[e.road].rb && !R[e.road].link).map(e => e.id);
+    return { key, D, N, R, edges, TER, H, blocks, routes, starts, lights: [...lights], RIVER, RIVER_W, riverY, terrain0: T0, outline: D.town.outline };
   }
 
   // town blocks: walk the face loops of the planar town graph and inset them by half + kerb
@@ -518,10 +523,10 @@
       const inFace = (x, z) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const A = poly[i], B = poly[j]; if ((A[1] > z) !== (B[1] > z) && x < (B[0] - A[0]) * (z - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
       const segD = (x, z) => { let d = 1e9; for (let i = 0; i < poly.length; i++) { const A = poly[i], B = poly[(i + 1) % poly.length], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = clamp(((x - A[0]) * dx + (z - A[1]) * dz) / l2, 0, 1); d = Math.min(d, hyp(x - A[0] - dx * t, z - A[1] - dz * t)); } return d; };
       const kerb = resample(insetPoly(poly, half).concat([insetPoly(poly, half)[0]]), 2).slice(0, -1).filter(p => inFace(p[0], p[1]) && segD(p[0], p[1]) >= half - .25);
-      const ring = Math.max(...f.map(h => (h.r.ring !== undefined ? h.r.ring : -1)));
-      const plaza = f.every(h => h.r.ring === 0);
       if (kerb.length < 4) continue;
-      blocks.push({ kerb: resample(kerb.concat([kerb[0]]), 4).slice(0, -1), plaza, ring, streets: f.map(h => h.r.id) });
+      let cx = 0, cz = 0; for (const p of kerb) { cx += p[0]; cz += p[1]; } cx /= kerb.length; cz /= kerb.length;
+      const cl = D.town.def.classify(cx, cz, kerb);
+      blocks.push({ kerb: resample(kerb.concat([kerb[0]]), 4).slice(0, -1), plaza: !!cl.plaza, ring: cl.ring, estate: !!cl.estate, streets: f.map(h => h.r.id) });
     }
     return blocks;
   }
@@ -547,28 +552,36 @@
     return out;
   }
 
+  // the paved town ground: the outline street loop widened to its outer kerb
+  function townGround(W) {
+    let P = W.outline.slice(); let A = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) P.reverse();
+    const half = Math.max(...W.R.filter(r => r.kind === 'town').map(r => r.half).filter(h => h < 6), 3.5);
+    return insetPoly(P, -(half + .4));
+  }
+
   // ------------------------------------------------------------ network.json for Unity
   function toJSON(W) {
     const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
     return {
       v: 1,
-      nodes: W.N.map(n => ({ id: n.id, x: r2(n.x), z: r2(n.z), y: r2(n.y || 0), kind: n.kind, town: !!n.town, H: r2(n.H), arms: n.arms.map(a => [a.e, a.end]), ctl: n.ctl, phase: n.phase })),
+      key: W.key,
+      nodes: W.N.map(n => ({ id: n.id, x: r2(n.x), z: r2(n.z), y: r2(n.y || 0), kind: n.kind, town: !!n.town, rb: !!n.rb, H: r2(n.H), arms: n.arms.map(a => [a.e, a.end]), ctl: n.ctl, phase: n.phase })),
       edges: W.edges.map(e => ({ id: e.id, a: e.a, b: e.b, zone: e.zone, lanes: e.lanes, oneway: e.oneway, median: e.median, posted: e.posted, half: r2(e.half), kind: e.kind,
         p: e.pts.flatMap((p, i) => [r2(p[0]), r2(p[1]), r2(e.ys[i])]), br: e.br.map(b => [r1(b[0]), r1(b[1])]), cross: e.cross })),
       blocks: W.blocks.map(b => { let P = b.kerb.slice(); let A = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; A += p[0] * q[1] - q[0] * p[1]; } if (A < 0) P.reverse();
         const inK = (x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const A = P[i], B = P[j]; if ((A[1] > z) !== (B[1] > z) && x < (B[0] - A[0]) * (z - A[1]) / (B[1] - A[1]) + A[0]) c = !c; } return c; };
         const kD = (x, z) => { let d = 1e9; for (let i = 0; i < P.length; i++) { const A = P[i], B = P[(i + 1) % P.length], dx = B[0] - A[0], dz = B[1] - A[1], l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - A[0]) * dx + (z - A[1]) * dz) / l2)); d = Math.min(d, Math.hypot(x - A[0] - dx * t, z - A[1] - dz * t)); } return d; };
         const Wl = insetPoly(P, 4.6).filter(p => inK(p[0], p[1]) && kD(p[0], p[1]) >= 4.3);
-        return { k: P.flatMap(p => [r1(p[0]), r1(p[1])]), w: Wl.flatMap(p => [r1(p[0]), r1(p[1])]), plaza: !!b.plaza, ring: b.ring }; }),
+        return { k: P.flatMap(p => [r1(p[0]), r1(p[1])]), w: Wl.flatMap(p => [r1(p[0]), r1(p[1])]), plaza: !!b.plaza, ring: b.ring, estate: !!b.estate }; }),
       // design roads (centre to centre, not trimmed at junctions) with their shoulders: the drivable surface
       roads: W.R.map(r => { const sh = r.kind === 'mw' ? [.9, 2.6] : r.kind === 'ramp' ? [.7, 1.3] : r.kind === 'town' ? [.1, .1] : [.5, .6];
         return { id: r.id, kind: r.kind, half: r2(r.half), sl: sh[0], sr: sh[1], town: !!(W.N[r.a].town && W.N[r.b].town), p: r.pts.flatMap((p, i) => [r2(p[0]), r2(p[1]), r2(r.y[i])]), br: r.br.map(b => [r1(b[0]), r1(b[1])]) }; }),
-      town: (() => { const rg = W.D.town.rings[3], out = []; for (let k = 0; k < 96; k++) { const th = k / 96 * Math.PI * 2, rr = W.D.town.ringR(rg.R, th, rg.k) + 3.9; out.push(r1(rr * Math.cos(th)), r1(rr * Math.sin(th))); } return out; })(),
+      town: townGround(W).flatMap(p => [r1(p[0]), r1(p[1])]),
       terrain: { x0: W.TER.x0, z0: W.TER.z0, d: W.TER.d, n: W.TER.n, h: Array.from(W.H, v => r1(v)) },
       routes: W.routes, starts: W.starts, sidewalk: 4.6,
     };
   }
 
-  const API = { build, toJSON, LW, terrain0, spline, lengths, offset, nearestOn };
+  const API = { build, toJSON, townGround, LW, terrain0, spline, lengths, offset, nearestOn, WORLDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.LRNET = API;
 })(typeof window !== 'undefined' ? window : this);

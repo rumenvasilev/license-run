@@ -51,10 +51,11 @@ namespace LicenceRun
 #endif
             GameData.Load();
             S.Load();
-            Road.Build();
+            Road.Build(S.CityKey);
             SetupRendering();
             world = new WorldView();
             world.Build();
+            world.LoadWorld(S.CityKey);
             BuildPeds();
             audioFx = new AudioFx();
             // on the listener's object: the WebGL player applies distance roll-off even to 2D sources,
@@ -170,14 +171,38 @@ namespace LicenceRun
 
         public void OnCountryChanged()
         {
-            world.BuildSigns(S.cc);
-            map.SetLights(world.LightHeads);
-            world.BuildCity(S.CityKey);
+            if (!SyncWorld())
+            {
+                world.BuildSigns(S.cc);
+                map.SetLights(world.LightHeads);
+                world.BuildCity(S.CityKey);
+            }
         }
 
-        public void OnTownChanged()
+        public void OnTownChanged() { SyncWorld(); }
+
+        /// <summary>Each town has its own world (streets, landscape, motorway surroundings): switch to the
+        /// chosen town's world if another one is loaded. Returns true when it switched.</summary>
+        bool SyncWorld()
         {
-            world.BuildCity(S.CityKey);
+            string key = S.CityKey;
+            if (world.WorldKey == key) return false;
+            foreach (var a in AI) if (a.view != null) a.view.Destroy();
+            AI.Clear();
+            foreach (var c in Road.crossings) c.peds.Clear();
+            foreach (var sl in pedPool) { sl.busy = false; if (sl.g != null) sl.g.SetActive(false); }
+            Road.Build(key);
+            world.LoadWorld(key);
+            world.BuildCity(key);
+            world.BuildSigns(S.cc);
+            map.Rebuild();
+            map.SetLights(world.LightHeads);
+            P.e = null; P.inNode = null; P.headNode = null; P.fromNode = null; P.app = null; P.entry = null; P.laneE = null;
+            P.startFrom = null; P.startTo = null;
+            route = null;
+            SetTime();
+            SpawnAI();
+            return true;
         }
 
         // ---------- game flow ----------
@@ -188,6 +213,7 @@ namespace LicenceRun
             ui.ShowPause(false);
             ui.ClearToasts();
             Road.conflictCache.Clear();
+            SyncWorld();
             world.BuildSigns(S.cc);
             map.SetLights(world.LightHeads);
             world.BuildCity(S.CityKey);

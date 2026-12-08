@@ -34,7 +34,7 @@ namespace LicenceRun
             foreach (int id in Road.starts) pool.Add(Road.edges[id]);
             if (pool.Count == 0) pool = Road.edges.FindAll(e => e.a.town && e.b.town && !e.oneway && e.len > 45);
             var ed = U.Pick(pool);
-            if (Random.value < .5f) { P.startFrom = ed.a; P.startTo = ed.b; } else { P.startFrom = ed.b; P.startTo = ed.a; }
+            if (ed.oneway || Random.value < .5f) { P.startFrom = ed.a; P.startTo = ed.b; } else { P.startFrom = ed.b; P.startTo = ed.a; }
         }
 
         void ResetPlayer()
@@ -54,8 +54,9 @@ namespace LicenceRun
             float s = Mathf.Min(30, e.len * .4f), x, z, y, tx, tz;
             e.At(dir > 0 ? s : e.len - s, out x, out z, out y, out tx, out tz);
             float dx = tx * dir, dz = tz * dir;
-            P.x = x - dz * 1.75f;
-            P.z = z + dx * 1.75f;
+            float lat0 = Road.LaneLat(e, 0);
+            P.x = x - dz * lat0;
+            P.z = z + dx * lat0;
             P.y = y; P.pitch = 0;
             P.h = Mathf.Atan2(dx, dz);
             P.fx = dx; P.fz = dz;
@@ -227,7 +228,8 @@ namespace LicenceRun
                 int oa = Road.ArmTo(n, outN);
                 if (ia >= 0 && oa >= 0)
                 {
-                    if (n.junction) return new Instr { type = Road.TurnOf(n, ia, oa), d = Mathf.Max(0, d - n.H) };
+                    // on a roundabout the instruction is where to leave it
+                    if (n.junction && !(n.rb && Road.TurnOf(n, ia, oa) == "S")) return new Instr { type = Road.TurnOf(n, ia, oa), d = Mathf.Max(0, d - n.H) };
                     // leaving the motorway: keep right onto the exit
                     if (n.kind == "diverge" && n.arms[oa].kind == "ramp") return new Instr { type = "R", d = Mathf.Max(0, d - n.H) };
                 }
@@ -291,7 +293,7 @@ namespace LicenceRun
                 {
                     string tt = Road.TurnOf(n, en.arm, outA);
                     if ((tt == "L" || tt == "R") && en.ind != tt && P.ind != tt) Fault("NO_IND", 2);
-                    else if (tt == "S" && en.ind != null && P.ind != null && n.deg >= 3) Fault("WRONG_IND", 2);
+                    else if (tt == "S" && en.ind != null && P.ind != null && n.deg >= 3 && !n.rb) Fault("WRONG_IND", 2);
                     if (tt == P.ind) P.ind = null;
                     foreach (var s in en.snap)
                     {

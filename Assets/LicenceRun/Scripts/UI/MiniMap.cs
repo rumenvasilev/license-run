@@ -33,26 +33,7 @@ namespace LicenceRun
             cam.farClipPlane = 600;
             cam.transform.rotation = Quaternion.LookRotation(Vector3.down, new Vector3(0, 0, -1));
             root = new GameObject("MapGeometry").transform;
-            var roadMat = MatUtil.MapColor(GameData.Hex(0x3b4670));
-            var townMat = MatUtil.MapColor(GameData.Hex(0x1c2440));
-            // the built-up area, then the roads (true width close up, widened on the whole-map view)
-            var town = new List<Vector3>(); var tt = new List<int>();
-            town.Add(U.W(0, 0, 0));
-            for (int i = 0; i < Road.townX.Length; i++) town.Add(U.W(Road.townX[i], 0, Road.townZ[i]));
-            for (int i = 0; i < Road.townX.Length; i++) { tt.Add(0); tt.Add(1 + (i + 1) % Road.townX.Length); tt.Add(1 + i); }
-            var tm = new Mesh(); tm.SetVertices(town); tm.SetTriangles(tt, 0); tm.RecalculateBounds();
-            Add("town", tm, townMat, -1);
-            roadsNear = new GameObject("roadsNear"); roadsNear.layer = Layer; roadsNear.transform.SetParent(root, false);
-            roadsFar = new GameObject("roadsFar"); roadsFar.layer = Layer; roadsFar.transform.SetParent(root, false);
-            foreach (var r in Road.roads)
-            {
-                var pts = new Vector2[r.px.Length];
-                for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(r.px[i], r.pz[i]);
-                float w = r.half * 2 + (r.kind == "mw" ? 1.5f : 0);
-                Add("road", Strip(pts, w, true), roadMat, 0).transform.SetParent(roadsNear.transform, false);
-                Add("road", Strip(pts, Mathf.Max(w, r.kind == "mw" ? 16 : r.kind == "town" ? 10 : 12), true), roadMat, 0).transform.SetParent(roadsFar.transform, false);
-            }
-            roadsFar.SetActive(false);
+            BuildRoads();
             routeMat = MatUtil.MapColor(GameData.Hex(0xffb627));
             routeMesh = new Mesh { name = "Route" };
             Add("route", routeMesh, routeMat, 1);
@@ -67,6 +48,45 @@ namespace LicenceRun
             arrowMesh.triangles = new[] { 0, 1, 2 };
             arrowMesh.RecalculateBounds();
             arrow = Add("you", arrowMesh, arrowMat, 3).transform;
+        }
+
+        GameObject townGo;
+
+        /// <summary>The town and the roads of the current world (again after a change of town).</summary>
+        public void Rebuild()
+        {
+            if (townGo != null) Object.Destroy(townGo);
+            if (roadsNear != null) Object.Destroy(roadsNear);
+            if (roadsFar != null) Object.Destroy(roadsFar);
+            BuildRoads();
+        }
+
+        void BuildRoads()
+        {
+            var roadMat = MatUtil.MapColor(GameData.Hex(0x3b4670));
+            var townMat = MatUtil.MapColor(GameData.Hex(0x1c2440));
+            // the built-up area, then the roads (true width close up, widened on the whole-map view)
+            var town = new List<Vector3>(); var tt = new List<int>();
+            float cx = 0, cz = 0;
+            for (int i = 0; i < Road.townX.Length; i++) { cx += Road.townX[i]; cz += Road.townZ[i]; }
+            cx /= Mathf.Max(1, Road.townX.Length); cz /= Mathf.Max(1, Road.townX.Length);
+            town.Add(U.W(cx, 0, cz));
+            for (int i = 0; i < Road.townX.Length; i++) town.Add(U.W(Road.townX[i], 0, Road.townZ[i]));
+            for (int i = 0; i < Road.townX.Length; i++) { tt.Add(0); tt.Add(1 + (i + 1) % Road.townX.Length); tt.Add(1 + i); }
+            var tm = new Mesh(); tm.SetVertices(town); tm.SetTriangles(tt, 0); tm.RecalculateBounds();
+            townGo = Add("town", tm, townMat, -1);
+            roadsNear = new GameObject("roadsNear"); roadsNear.layer = Layer; roadsNear.transform.SetParent(root, false);
+            roadsFar = new GameObject("roadsFar"); roadsFar.layer = Layer; roadsFar.transform.SetParent(root, false);
+            foreach (var r in Road.roads)
+            {
+                var pts = new Vector2[r.px.Length];
+                for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(r.px[i], r.pz[i]);
+                float w = r.half * 2 + (r.kind == "mw" ? 1.5f : 0);
+                Add("road", Strip(pts, w, true), roadMat, 0).transform.SetParent(roadsNear.transform, false);
+                Add("road", Strip(pts, Mathf.Max(w, r.kind == "mw" ? 16 : r.kind == "town" ? 10 : 12), true), roadMat, 0).transform.SetParent(roadsFar.transform, false);
+            }
+            roadsFar.SetActive(big);
+            roadsNear.SetActive(!big);
         }
 
         GameObject Add(string name, Mesh m, Material mat, int order)

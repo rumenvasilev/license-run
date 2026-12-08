@@ -193,12 +193,11 @@ namespace LicenceRun.EditorTools
             PlayerSettings.companyName = "Licence Run";
             PlayerSettings.productName = "Licence Run";
             PlayerSettings.colorSpace = ColorSpace.Linear;
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled;
-            PlayerSettings.WebGL.decompressionFallback = false;
+            // Four town worlds make the data file large: gzip it, and let the loader unpack it in the
+            // browser so any static host (GitHub Pages sends no Content-Encoding for .gz) can serve it.
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.dataCaching = true;
-            // no "Made with Unity" splash before the game (optional for every licence tier since Unity 6)
-            PlayerSettings.SplashScreen.show = false;
-            PlayerSettings.SplashScreen.showUnityLogo = false;
             PlayerSettings.runInBackground = false;
             // The game reads input through UnityEngine.Input (no Input System package).
             var ps = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset").FirstOrDefault();

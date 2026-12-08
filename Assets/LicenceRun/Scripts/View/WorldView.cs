@@ -36,9 +36,40 @@ namespace LicenceRun
             glowTex = Resources.Load<Texture2D>("UI/glow");
             lampMat = MatUtil.Unlit(GameData.Hex(0xffd7a0));
             glowMat = MatUtil.Additive(glowTex, new Color(1f, .78f, .5f, 1f));
-            worldRoot = Object.Instantiate(Resources.Load<GameObject>("Models/world"));
-            worldRoot.name = "World";
+            foreach (var t in new[] { "car", "van", "truck", "bus", "moto" }) vehPrefabs[t] = Resources.Load<GameObject>("Models/veh_" + t);
+            pedPrefab = Resources.Load<GameObject>("Models/ped");
+        }
+
+        // ---------- the world of one town: roads, landscape, trees and lamps (Models/world_<key>) ----------
+        string worldKey;
+        GameObject terrainRoot;
+        readonly List<Mesh> worldMeshes = new List<Mesh>();
+        public string WorldKey { get { return worldKey; } }
+
+        public void LoadWorld(string key)
+        {
+            if (key == worldKey && worldRoot != null) return;
+            // clear the previous world
+            if (worldRoot != null) Object.Destroy(worldRoot);
+            if (terrainRoot != null) Object.Destroy(terrainRoot);
+            if (signsRoot != null) { Object.Destroy(signsRoot); signsRoot = null; signsKey = null; }
+            if (cityRoot != null) { Object.Destroy(cityRoot); cityRoot = null; }
+            cityKey = null;
+            foreach (var m in worldMeshes) if (m != null) Object.Destroy(m);
+            worldMeshes.Clear();
+            foreach (var m in cityMeshes) if (m != null) Object.Destroy(m);
+            cityMeshes.Clear();
+            foreach (var ts in treeSets) if (ts.mesh != null) Object.Destroy(ts.mesh);
+            treeSets.Clear(); treeTiles.Clear();
+            litMats.Clear(); cityLit.Clear(); photoMats.Clear(); sidewalks.Clear(); lampGlows.Clear();
+            discs.Clear(); lightHeads.Clear();
+            worldKey = key;
+            var prefab = Resources.Load<GameObject>("Models/world_" + key);
+            if (prefab == null) { Debug.LogWarning("Licence Run: no world for " + key); prefab = Resources.Load<GameObject>("Models/world_berlin"); }
+            worldRoot = Object.Instantiate(prefab);
+            worldRoot.name = "World_" + key;
             MatUtil.ConvertTree(worldRoot);
+            Material terrainMat = null;
             // material swaps for things that change between day and night
             foreach (var r in worldRoot.GetComponentsInChildren<Renderer>(true))
             {
@@ -47,6 +78,7 @@ namespace LicenceRun
                 for (int i = 0; i < ms.Length; i++)
                 {
                     var m = ms[i];
+                    if (terrainMat == null && MatUtil.Named(m, "LR_terrain")) terrainMat = m;
                     if (MatUtil.Named(m, "LR_lampHead")) { ms[i] = lampMat; changed = true; }
                     else if (MatUtil.Named(m, "LR_glow")) { ms[i] = glowMat; changed = true; }
                     else if (MatUtil.Named(m, "LR_sidewalk")) { sidewalks.Add(new KeyValuePair<Renderer, int>(r, i)); sidewalkOrig = m; }
@@ -69,10 +101,62 @@ namespace LicenceRun
                 }
                 if (changed) r.sharedMaterials = ms;
             }
-            BuildInstances(worldRoot, MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/protogeo").text)),
-                MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/instances").text)), null);
-            foreach (var t in new[] { "car", "van", "truck", "bus", "moto" }) vehPrefabs[t] = Resources.Load<GameObject>("Models/veh_" + t);
-            pedPrefab = Resources.Load<GameObject>("Models/ped");
+            BuildInstances(worldRoot, MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/protogeo_" + key).text)),
+                MiniJson.Obj(MiniJson.Parse(Resources.Load<TextAsset>("Data/instances_" + key).text)), worldMeshes);
+            BuildTerrain(terrainMat);
+            SetNight(nightNow);
+            Resources.UnloadUnusedAssets();
+        }
+
+        /// <summary>The landscape from the heightfield in the network data (10 m grid), in four strips.</summary>
+        void BuildTerrain(Material mat)
+        {
+            terrainRoot = new GameObject("Terrain");
+            if (Road.th == null || Road.tn < 2) return;
+            if (mat == null) mat = MatUtil.Lit(GameData.Hex(0x6f7a3c));
+            int n = Road.tn;
+            float d = Road.td;
+            System.Func<int, int, float> H = (i, j) => Road.th[Mathf.Clamp(j, 0, n - 1) * n + Mathf.Clamp(i, 0, n - 1)];
+            int strips = 4, rowsPer = (n - 1 + strips - 1) / strips;
+            for (int st = 0; st < strips; st++)
+            {
+                int j0 = st * rowsPer, j1 = Mathf.Min(n - 1, j0 + rowsPer);
+                if (j1 <= j0) break;
+                int rows = j1 - j0 + 1, nv = rows * n;
+                var V = new Vector3[nv]; var N = new Vector3[nv]; var UV = new Vector2[nv];
+                for (int j = j0; j <= j1; j++)
+                    for (int i = 0; i < n; i++)
+                    {
+                        int k = (j - j0) * n + i;
+                        float x = Road.tx0 + i * d, z = Road.tz0 + j * d;
+                        V[k] = U.W(x, H(i, j), z);
+                        float hx = (H(i + 1, j) - H(i - 1, j)) / (2 * d), hz = (H(i, j + 1) - H(i, j - 1)) / (2 * d);
+                        // game normal (-hx, 1, -hz), mirrored into Unity space
+                        N[k] = new Vector3(hx, 1, -hz).normalized;
+                        UV[k] = new Vector2(x / 7f, z / 7f);
+                    }
+                var T = new int[(rows - 1) * (n - 1) * 6];
+                int t = 0;
+                for (int j = 0; j < rows - 1; j++)
+                    for (int i = 0; i < n - 1; i++)
+                    {
+                        int a = j * n + i;
+                        // the web quad (a, a+n, a+n+1, a+1), with the winding reversed for the mirror
+                        T[t++] = a; T[t++] = a + n + 1; T[t++] = a + n;
+                        T[t++] = a; T[t++] = a + 1; T[t++] = a + n + 1;
+                    }
+                var mesh = new Mesh { indexFormat = IndexFormat.UInt32, name = "Terrain" + st };
+                mesh.vertices = V; mesh.normals = N; mesh.uv = UV; mesh.triangles = T;
+                mesh.RecalculateBounds();
+                mesh.UploadMeshData(true);
+                worldMeshes.Add(mesh);
+                var go = new GameObject("Terrain" + st);
+                go.transform.SetParent(terrainRoot.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
         }
 
         // ---------- town: buildings and street furniture for one city ----------
@@ -390,13 +474,20 @@ namespace LicenceRun
         }
 
         // ---------- country signs and traffic lights ----------
+        string signsKey;
+
         public void BuildSigns(string cc)
         {
+            string k = worldKey + "_" + cc;
+            if (k == signsKey && signsRoot != null) return;
             if (signsRoot != null) Object.Destroy(signsRoot);
             discs.Clear();
             lightHeads.Clear();
-            signsRoot = Object.Instantiate(Resources.Load<GameObject>("Models/signs_" + cc));
-            signsRoot.name = "Signs_" + cc;
+            var prefab = Resources.Load<GameObject>("Models/signs_" + k);
+            signsKey = k;
+            if (prefab == null) { Debug.LogWarning("Licence Run: no signs for " + k); signsRoot = null; return; }
+            signsRoot = Object.Instantiate(prefab);
+            signsRoot.name = "Signs_" + k;
             MatUtil.ConvertTree(signsRoot);
             foreach (var r in signsRoot.GetComponentsInChildren<Renderer>(true))
             {
@@ -438,7 +529,7 @@ namespace LicenceRun
         // ---------- day / night ----------
         public void SetNight(bool n)
         {
-            foreach (var g in lampGlows) g.SetActive(n);
+            foreach (var g in lampGlows) if (g != null) g.SetActive(n);
             lampMat.SetColor("_Color", n ? GameData.Hex(0xffd7a0) : GameData.Hex(0x9a9a9a));
             nightNow = n;
             foreach (var kv in litMats) MatUtil.SetEmission(kv.Key, n ? kv.Value : Color.black);

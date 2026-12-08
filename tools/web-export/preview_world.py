@@ -29,7 +29,7 @@ SETUP = r'''
     glowGeo: glowIM.geometry, glowMat: glowIM.material, trees, SIGN: L.SIGN, CO: L.data.CO, darkMat: L.MAT.dark, signBack: L.MAT.signBack,
     signPoleGeo: h => new T.CylinderGeometry(.05, .05, h, 6), lightPoleGeo: new T.CylinderGeometry(.08, .08, 3.4, 6), lightHeadGeo: new T.BoxGeometry(.42, 1.2, .3), discGeo: new T.CircleGeometry(.14, 14) };
   const t0 = performance.now();
-  const W = window.LRNET.build(); window.__W = W;
+  const W = window.LRNET.build(city); window.__W = W;
   const t1 = performance.now();
   const wg = window.LRWORLD.build(W, ref); scene.add(wg);
   const t2 = performance.now();
@@ -56,8 +56,9 @@ SETUP = r'''
   // views from the network
   const R = W.R, N = W.N, along = (r, s, back, up, side) => { const S = r.S; let i = 0; while (i < S.length - 2 && S[i + 1] < s) i++; const p = r.pts[i], q = r.pts[Math.min(r.pts.length - 1, i + 5)], dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1, tx = dx / l, tz = dz / l;
     const sx = -tz * (side || 0), sz = tx * (side || 0); return [p[0] - tx * back + sx, r.y[i] + up, p[1] - tz * back + sz, p[0] + tx * 60 + sx, r.y[Math.min(r.y.length - 1, i + 15)] + up * .6, p[1] + tz * 60 + sz]; };
-  const rad = R.find(r => r.kind === 'town' && r.radial === 2 && r.ring === undefined && Math.hypot(N[r.a].x, N[r.a].z) > 100);
-  const ring = R.find(r => r.kind === 'town' && r.ring === 2);
+  const tR = R.filter(r => r.kind === 'town' && N[r.a].town && N[r.b].town && r.len > 60);
+  const rad = tR.filter(r => r.avenue).sort((a, b) => b.len - a.len)[0] || tR[0];
+  const ring = tR.filter(r => !r.avenue && !r.rb).sort((a, b) => Math.hypot(N[a.a].x, N[a.a].z) - Math.hypot(N[b.a].x, N[b.a].z))[0] || tR[1];
   const country = R.filter(r => r.kind === 'country').sort((a, b) => b.len - a.len)[0];
   const bridgeR = R.find(r => r.kind === 'country' && r.br.length);
   const sb = R.filter(r => r.kind === 'mw' && r.cw === 'SB').sort((a, b) => b.len - a.len)[0];
@@ -71,7 +72,7 @@ SETUP = r'''
     along(rad, 30, 0, 1.6, 1.75),                              // town: driving out on a radial street
     along(rad, Math.max(0, rad.len - 45), 0, 1.6, 1.75),
     along(ring, ring.len * .4, 0, 1.6, 1.75),                  // town: ring street
-    along(R.find(r => r.kind === 'town' && r.ring === 3), 40, 0, 1.6, 1.75),   // outer ring road
+    along(tR.filter(r => r.tags && r.tags.includes('edge')).concat(tR)[0], 40, 0, 1.6, 1.75),   // the town's edge street
     [0, 260, 520, 0, 0, 0],                                     // town from above
     [ic.x - 260, ic.ym + 90, ic.z + 260, ic.x, ic.ym, ic.z],    // interchange from above
     [bp[0] - btz / bl * 90, bridgeR.y[bi] + 6, bp[1] + btx / bl * 90, bp[0], bridgeR.y[bi] - 6, bp[1]],   // a bridge, side view
@@ -112,7 +113,7 @@ async def main():
         await pg.goto('file://' + os.path.join(HERE, 'web', 'index.html'))
         await pg.wait_for_timeout(5000)
         await pg.evaluate("() => { for (const a of window.__lr.AI) { if (a.mesh) a.mesh.visible = false; } window.__lr.scene.traverse(o => { if (o.name && /veh|car|bus|truck|van|moto/i.test(o.name)) o.visible = false; }); }")
-        for f in ['world/net.js', 'world/world3d.js', 'city3d_core.js', 'city3d_cities.js']:
+        for f in ['world/towns.js', 'world/net.js', 'world/world3d.js', 'city3d_core.js', 'city3d_cities.js']:
             await pg.add_script_tag(path=os.path.join(HERE, f))
         stats = await pg.evaluate(SETUP, CITY)
         print('stats', json.dumps(stats))
