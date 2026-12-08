@@ -478,16 +478,16 @@ namespace LicenceRun
 
         public void BuildSigns(string cc)
         {
-            string k = worldKey + "_" + cc;
-            if (k == signsKey && signsRoot != null) return;
+            string sk = worldKey + "_" + cc;
+            if (sk == signsKey && signsRoot != null) return;
             if (signsRoot != null) Object.Destroy(signsRoot);
             discs.Clear();
             lightHeads.Clear();
-            var prefab = Resources.Load<GameObject>("Models/signs_" + k);
-            signsKey = k;
-            if (prefab == null) { Debug.LogWarning("Licence Run: no signs for " + k); signsRoot = null; return; }
+            var prefab = Resources.Load<GameObject>("Models/signs_" + sk);
+            signsKey = sk;
+            if (prefab == null) { Debug.LogWarning("Licence Run: no signs for " + sk); signsRoot = null; return; }
             signsRoot = Object.Instantiate(prefab);
-            signsRoot.name = "Signs_" + k;
+            signsRoot.name = "Signs_" + sk;
             MatUtil.ConvertTree(signsRoot);
             foreach (var r in signsRoot.GetComponentsInChildren<Renderer>(true))
             {
