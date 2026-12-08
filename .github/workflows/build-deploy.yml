@@ -39,6 +39,8 @@ jobs:
           buildName: LicenceRun
           buildMethod: LicenceRun.EditorTools.BuildScript.BuildWebGL
           containerRegistryImageVersion: '4'
+          # pinned: resolving "latest" calls the GitHub API, which can fail with 403 (rate limit)
+          cliVersion: v0.1.65
 
       - name: Assemble site
         run: |
